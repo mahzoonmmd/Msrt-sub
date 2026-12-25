@@ -41,8 +41,11 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import requests
 
+from app.logging_config import get_logger
 from app.srt_utils import Segment
 from app.validation import SegmentValidationError, validate_transcription_items
+
+_log = get_logger("msrt.gemini")
 
 API_BASE = "https://generativelanguage.googleapis.com/v1beta"
 
@@ -325,11 +328,20 @@ class GeminiClient:
                 remaining = self.retry_policy.max_total_retry_seconds - elapsed
                 if remaining > 0.0:
                     wait_s = min(delay, remaining)
+                    _log.warning(
+                        "Transient Gemini HTTP %d on model=%s; retrying (%d/%d) in %.1fs.",
+                        resp.status_code,
+                        self.model_config.model_id,
+                        attempt + 1,
+                        max_attempts,
+                        wait_s,
+                    )
                     if self.on_retry:
                         self.on_retry(attempt + 1, max_attempts, wait_s, f"http_{resp.status_code}")
                     self._wait_backoff(wait_s)
                     continue
 
+            _log.error("Gemini request failed (status=%d, model=%s).", resp.status_code, self.model_config.model_id)
             raise GeminiError(self._friendly_error(resp))
 
         raise GeminiError("Gemini request failed after exhausting retry attempts.")

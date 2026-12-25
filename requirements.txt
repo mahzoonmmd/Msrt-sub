@@ -1,5 +1,4 @@
+# Runtime dependencies for MSRT
 PyQt6>=6.6.0
 requests>=2.31.0
 keyring>=25.0.0
-pyinstaller>=6.3.0
-pillow>=10.0.0

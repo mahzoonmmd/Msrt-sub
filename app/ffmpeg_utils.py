@@ -33,6 +33,9 @@ from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
 
 from app.config import get_resource_path
+from app.logging_config import get_logger
+
+_log = get_logger("msrt.ffmpeg")
 
 CHUNK_SECONDS = 10 * 60  # 10 minutes
 MIN_CHUNK_SECONDS = 1.0
@@ -647,6 +650,7 @@ def extract_and_split_audio(
         )
         if rc != 0:
             err = stderr_bytes.decode("utf-8", errors="ignore").strip()[-1500:]
+            _log.error("ffmpeg segmentation failed (rc=%d).", rc)
             raise RuntimeError(f"ffmpeg failed: {err}")
 
         chunks = _parse_segment_manifest(

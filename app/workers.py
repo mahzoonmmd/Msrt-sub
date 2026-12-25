@@ -34,6 +34,7 @@ from app.gemini_client import (
     GeminiClient,
     GeminiError,
 )
+from app.logging_config import get_logger
 from app.srt_utils import (
     Segment,
     SrtParseError,
@@ -122,12 +123,21 @@ class VideoPipelineWorker(QThread):
             self.progress_detail.emit(key, params)
 
     def run(self) -> None:
+        log = get_logger("msrt.worker.video", job_id=self.job_id)
+        log.info(
+            "Starting video job (source_lang=%s, target_lang=%s, wpl=%d).",
+            self.config.source_lang,
+            self.config.target_lang,
+            self.config.words_per_line,
+        )
         try:
             if self._cancel_event.is_set():
+                log.info("Video job cancelled before start.")
                 self.cancelled.emit()
                 return
 
             def _on_retry(attempt: int, max_attempts: int, wait_s: float, reason: str) -> None:
+                log.warning("API retry %d/%d in %.1fs (reason=%s).", attempt, max_attempts, wait_s, reason)
                 self._emit_step(
                     "process.step_retrying",
                     attempt=attempt,
@@ -151,11 +161,13 @@ class VideoPipelineWorker(QThread):
                         cancel_event=self._cancel_event,
                     )
                     if self._cancel_event.is_set():
+                        log.info("Video job cancelled after audio extraction.")
                         self.cancelled.emit()
                         return
 
                     media_end = chunks[-1].end_seconds if chunks else None
                     total_chunks = len(chunks)
+                    log.info("Audio segmented into %d chunk(s) (media_end=%.2fs).", total_chunks, media_end or 0.0)
 
                     all_src: List[Segment] = []
                     all_translated: List[Segment] = []
@@ -214,21 +226,28 @@ class VideoPipelineWorker(QThread):
                         "srt_translated": segments_to_srt(tr_flowed),
                     }
                     if self._cancel_event.is_set():
+                        log.info("Video job cancelled before completion.")
                         self.cancelled.emit()
                         return
+                    log.info("Video job completed cleanly (%d canonical cues).", len(all_src))
                     self.finished_ok.emit(result)
 
         except (ProcessCancelledError, GeminiCancelledError):
+            log.info("Video job cancelled cleanly.")
             self.cancelled.emit()
         except (FfmpegNotFoundError, MediaValidationError, GeminiError, TimeoutError) as exc:
             if self._cancel_event.is_set():
+                log.info("Video job cancelled during error handling.")
                 self.cancelled.emit()
             else:
+                log.error("Video job failed (%s): %s", exc.__class__.__name__, exc)
                 self.failed.emit(str(exc))
         except Exception as exc:  # noqa: BLE001
             if self._cancel_event.is_set():
+                log.info("Video job cancelled during unexpected error.")
                 self.cancelled.emit()
             else:
+                log.exception("Unexpected failure in video job.")
                 self.failed.emit(str(exc))
 
 
@@ -321,8 +340,15 @@ class SrtTranslateWorker(QThread):
         return text
 
     def run(self) -> None:
+        log = get_logger("msrt.worker.srt", job_id=self.job_id)
+        log.info(
+            "Starting SRT translation job (source_lang=%s, target_lang=%s).",
+            self.config.source_lang,
+            self.config.target_lang,
+        )
         try:
             if self._cancel_event.is_set():
+                log.info("SRT job cancelled before start.")
                 self.cancelled.emit()
                 return
 
@@ -339,8 +365,10 @@ class SrtTranslateWorker(QThread):
                     "Could not parse any valid subtitle cues from this SRT file.\n"
                     "هیچ خط زیرنویس معتبری در این فایل SRT پیدا نشد."
                 )
+            log.info("Parsed %d SRT cue(s) (skipped=%d).", len(segments), parsed.skipped_blocks)
 
             def _on_retry(attempt: int, max_attempts: int, wait_s: float, reason: str) -> None:
+                log.warning("API retry %d/%d in %.1fs (reason=%s).", attempt, max_attempts, wait_s, reason)
                 self._emit_step(
                     "process.step_retrying",
                     attempt=attempt,
@@ -376,18 +404,24 @@ class SrtTranslateWorker(QThread):
                 "translated_text": "\n".join(s.text for s in translated if s.text.strip()),
                 "skipped_blocks": parsed.skipped_blocks,
             }
+            log.info("SRT translation job completed cleanly (%d cues).", len(translated))
             self.finished_ok.emit(translated_srt)
             self.finished_result.emit(payload)
 
         except GeminiCancelledError:
+            log.info("SRT translation job cancelled cleanly.")
             self.cancelled.emit()
         except (SrtParseError, GeminiError) as exc:
             if self._cancel_event.is_set():
+                log.info("SRT job cancelled during error handling.")
                 self.cancelled.emit()
             else:
+                log.error("SRT translation job failed (%s): %s", exc.__class__.__name__, exc)
                 self.failed.emit(str(exc))
         except Exception as exc:  # noqa: BLE001
             if self._cancel_event.is_set():
+                log.info("SRT job cancelled during unexpected error.")
                 self.cancelled.emit()
             else:
+                log.exception("Unexpected failure in SRT translation job.")
                 self.failed.emit(str(exc))

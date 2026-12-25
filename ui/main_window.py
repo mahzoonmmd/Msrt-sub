@@ -41,7 +41,7 @@ APP_VERSION = "v1.0"
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, *, enable_onboarding: bool = True):
         super().__init__()
         self.settings = Settings.load()
         self.usage = UsageTracker()
@@ -59,7 +59,7 @@ class MainWindow(QMainWindow):
         self._apply_theme()
         self._apply_layout_direction()
 
-        if not self.settings.onboarding_done:
+        if enable_onboarding and not self.settings.onboarding_done:
             QTimer.singleShot(150, self._show_onboarding)
 
     # ------------------------------------------------------------------ #

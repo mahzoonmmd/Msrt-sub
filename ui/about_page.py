@@ -1,18 +1,29 @@
-"""about_page.py — App info, description and GitHub links."""
+"""about_page.py — App info, privacy notice, technical details, and GitHub links."""
 from __future__ import annotations
+
+import sys
 
 from PyQt6.QtCore import Qt, QUrl
 from PyQt6.QtGui import QDesktopServices
-from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton
+from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
+from app.config import Settings, get_logs_dir, get_resource_path
+from app.gemini_client import DEFAULT_MODEL
 from app.i18n import t
-from app.config import Settings, get_resource_path
 from app.styles import DARK, LIGHT
-from ui.widgets import Divider, LogoWidget
 from ui.icons import icon as get_icon
+from ui.widgets import Divider, LogoWidget
 
 REPO_URL = "https://github.com/mahzoonmmd/Msrt-sub"
 APP_VERSION = "v1.0"
+
+
+def _platform_label() -> str:
+    if sys.platform == "darwin":
+        return "macOS (Windows 10/11 & macOS 12+)"
+    if sys.platform == "win32":
+        return "Windows (Windows 10/11 & macOS 12+)"
+    return "Desktop (Windows 10/11 & macOS 12+)"
 
 
 class AboutPage(QWidget):
@@ -56,6 +67,11 @@ class AboutPage(QWidget):
         self.tagline.setObjectName("FieldLabel")
         root.addWidget(self.tagline)
 
+        self.privacy_note = QLabel()
+        self.privacy_note.setWordWrap(True)
+        self.privacy_note.setObjectName("MetaText")
+        root.addWidget(self.privacy_note)
+
         root.addWidget(Divider())
 
         # ---------------- Technical info ----------------
@@ -66,8 +82,9 @@ class AboutPage(QWidget):
         info_layout = QVBoxLayout()
         info_layout.setSpacing(8)
         rows = [
-            ("AI Engine", "Google Gemini (gemini-3.5-flash-lite)"),
-            ("Platform", "Windows 10 / 11"),
+            ("AI Engine", f"Google Gemini ({DEFAULT_MODEL.model_id})"),
+            ("Platform", _platform_label()),
+            ("Logs", str(get_logs_dir(create=False))),
         ]
         for key, value in rows:
             row = QHBoxLayout()
@@ -75,6 +92,7 @@ class AboutPage(QWidget):
             k.setObjectName("HelperText")
             v = QLabel(value)
             v.setObjectName("FieldLabel")
+            v.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             row.addWidget(k)
             row.addStretch()
             row.addWidget(v)
@@ -106,6 +124,7 @@ class AboutPage(QWidget):
         lang = self.settings.language
         self.app_subtitle.setText(t("about.subtitle", lang))
         self.tagline.setText(t("about.description", lang))
+        self.privacy_note.setText(t("about.privacy_note", lang))
         self.tech_section_label.setText(t("about.section_tech", lang))
         self.github_btn.setText(t("about.github", lang))
         self.star_btn.setText(t("about.star", lang))

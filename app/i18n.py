@@ -118,6 +118,10 @@ STRINGS = {
         "fa": "MSRT ویدیوهای شما را با هوش مصنوعی رونویسی و ترجمه می‌کند — رایگان و سریع.",
         "en": "MSRT transcribes and translates your videos with AI — free and fast.",
     },
+    "about.privacy_note": {
+        "fa": "توجه حریم خصوصی: هنگام پردازش، صدای استخراج‌شده یا متن فایل SRT انتخابی به سرویس Google Gemini ارسال می‌شود. هیچ تله‌متری پنهانی در برنامه وجود ندارد.",
+        "en": "Privacy note: When processing, extracted audio or selected SRT text is sent to Google's Gemini API. MSRT collects no hidden telemetry.",
+    },
     "about.github": {"fa": "مشاهده در گیت‌هاب", "en": "View on GitHub"},
     "about.star": {"fa": "ستاره بدهید", "en": "Star the repo"},
 
