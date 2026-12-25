@@ -360,10 +360,10 @@ class SrtTranslateWorker(QThread):
 
             parsed = parse_srt_detailed(srt_content, strict=False)
             segments = parsed.segments
-            if not segments:
+            if not segments or not any(s.text.strip() for s in segments):
                 raise GeminiError(
-                    "Could not parse any valid subtitle cues from this SRT file.\n"
-                    "هیچ خط زیرنویس معتبری در این فایل SRT پیدا نشد."
+                    "Could not parse any valid subtitle text from this SRT file.\n"
+                    "هیچ متن زیرنویس معتبری در این فایل SRT پیدا نشد."
                 )
             log.info("Parsed %d SRT cue(s) (skipped=%d).", len(segments), parsed.skipped_blocks)
 

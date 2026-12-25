@@ -154,7 +154,7 @@ def _sanitize_error_text(raw: str, api_key: str = "") -> str:
     text = raw or ""
     if api_key:
         text = text.replace(api_key, "[REDACTED]")
-    text = re.sub(r"AIza[0-9A-Za-z\-_]{10,}", "[REDACTED_KEY]", text)
+    text = re.sub(r"(?:AIza|AQ\.)[0-9A-Za-z\-_.]{10,}", "[REDACTED_KEY]", text)
     text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", " ", text)
     text = re.sub(r"\s+", " ", text).strip()
     if len(text) > MAX_ERROR_SNIPPET_CHARS:

@@ -26,7 +26,7 @@ LOG_FILENAME = "msrt.log"
 MAX_LOG_BYTES = 1 * 1024 * 1024  # 1 MiB per file
 BACKUP_COUNT = 3                  # <= 4 MiB total bounded log storage
 
-_API_KEY_RE = re.compile(r"AIza[0-9A-Za-z\-_]{10,}")
+_API_KEY_RE = re.compile(r"(?:AIza|AQ\.)[0-9A-Za-z\-_.]{10,}")
 _BEARER_RE = re.compile(r"(?i)Bearer\s+[A-Za-z0-9\-._~+/]+=*")
 _HEADER_KEY_RE = re.compile(
     r"(?i)(x-goog-api-key|authorization)\s*[:=]\s*(?:Bearer\s+)?['\"]?[^\s'\",}]+['\"]?"

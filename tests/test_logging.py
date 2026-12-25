@@ -16,12 +16,14 @@ from app.logging_config import (
 def test_sanitize_log_text_redacts_keys_headers_bearer_and_base64():
     raw = (
         "Error with AIzaSySuperSecretKey1234567890 "
+        "and AQ.FakeTestKeyPrefix1234567890 "
         "x-goog-api-key: my-secret-header "
         "Authorization=Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig "
         "blob=" + ("A" * 260)
     )
     cleaned = sanitize_log_text(raw)
     assert "AIzaSySuperSecretKey" not in cleaned
+    assert "AQ.FakeTestKeyPrefix" not in cleaned
     assert "my-secret-header" not in cleaned
     assert "eyJhbGciOiJIUzI1NiJ9" not in cleaned
     assert ("A" * 200) not in cleaned

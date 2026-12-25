@@ -140,6 +140,25 @@ def test_empty_file_and_empty_segments():
     assert segments_to_srt([]) == ""
 
 
+def test_double_cr_windows_line_endings_preserved():
+    """Malformed Windows \\r\\r\\n line endings must not split timing lines from cue text."""
+    srt = (
+        "\ufeff1\r\r\n"
+        "00:00:01,234 --> 00:00:04,567 X1:10 X2:200\r\r\n"
+        "سلام خط اول\r\r\n"
+        "خط دوم\r\r\n"
+        "\r\r\n"
+        "2\r\r\n"
+        "00:00:05,000 --> 00:00:07,000\r\r\n"
+        "Cue two\r\r\n"
+    )
+    segs = parse_srt(srt, strict=True)
+    assert len(segs) == 2
+    assert segs[0].text == "سلام خط اول\nخط دوم"
+    assert segs[0].settings == "X1:10 X2:200"
+    assert segs[1].text == "Cue two"
+
+
 def test_decode_srt_bytes_variants_and_invalid_encoding():
     text = "1\n00:00:01,000 --> 00:00:02,000\nسلام\n"
     assert decode_srt_bytes(text.encode("utf-8"))[0] == text

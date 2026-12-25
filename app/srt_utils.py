@@ -36,6 +36,7 @@ _TIMING_LINE_RE = re.compile(
 )
 _CUE_INDEX_RE = re.compile(r"^\d+$")
 _BLANK_LINE_SPLIT_RE = re.compile(r"\n[ \t]*\n+")
+_CRLF_NORMALIZE_RE = re.compile(r"\r+\n")
 
 
 @dataclass(frozen=True)
@@ -183,7 +184,7 @@ def decode_srt_bytes(raw: bytes) -> Tuple[str, str]:
 
 def _normalize_cue_text_for_srt(text: str) -> str:
     """Preserve intentional multiline cue breaks while preventing blank lines inside a single cue."""
-    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    normalized = _CRLF_NORMALIZE_RE.sub("\n", text).replace("\r", "\n")
     lines = [line.rstrip() for line in normalized.split("\n")]
     # Drop empty lines that would prematurely terminate an SRT block, preserving non-empty lines.
     non_empty = [line for line in lines if line.strip() != ""]
@@ -225,7 +226,7 @@ def parse_srt_detailed(content: str, *, strict: bool = False) -> SrtParseResult:
     if not content:
         return result
 
-    cleaned = content.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    cleaned = _CRLF_NORMALIZE_RE.sub("\n", content.lstrip("\ufeff")).replace("\r", "\n")
     if not cleaned.strip():
         return result
 
