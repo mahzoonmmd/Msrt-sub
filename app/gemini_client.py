@@ -24,6 +24,7 @@ from typing import Callable, List, Optional, Tuple
 import requests
 
 from app.srt_utils import Segment
+from app.validation import validate_transcription_items
 
 API_BASE = "https://generativelanguage.googleapis.com/v1beta"
 # gemini-3.5-flash-lite: GA, cheapest/fastest model in the current Gemini 3
@@ -96,13 +97,19 @@ class GeminiClient:
     # Audio -> transcription + translation (one call per chunk)
     # ------------------------------------------------------------------ #
     def transcribe_translate_chunk(
-        self, audio_path: Path, source_lang: str, target_lang: str, time_offset: float = 0.0
+        self,
+        audio_path: Path,
+        source_lang: str,
+        target_lang: str,
+        time_offset: float = 0.0,
+        chunk_duration: Optional[float] = None,
+        media_end: Optional[float] = None,
     ) -> Tuple[List[Segment], List[Segment]]:
         """
         Send one audio chunk to Gemini and get back both the original-
         language transcript AND its translation, as two timestamp-aligned
-        Segment lists (timestamps already shifted by `time_offset` so
-        multi-chunk results line up on one continuous timeline).
+        Segment lists (validated in chunk-relative coordinates and shifted
+        by `time_offset` exactly once onto the continuous media timeline).
         """
         mime_type = AUDIO_MIME_TYPES.get(audio_path.suffix.lower(), "audio/mp3")
         audio_b64 = base64.b64encode(audio_path.read_bytes()).decode("ascii")
@@ -165,21 +172,12 @@ Rules:
 
         items = self._generate(body)
 
-        original_segments: List[Segment] = []
-        translated_segments: List[Segment] = []
-        for entry in items:
-            try:
-                start = float(entry["start"]) + time_offset
-                end = float(entry["end"]) + time_offset
-                original_text = str(entry["original"]).strip()
-                translated_text = str(entry["translated"]).strip()
-            except (KeyError, ValueError, TypeError):
-                continue
-            if not original_text:
-                continue
-            original_segments.append(Segment(start=start, end=end, text=original_text))
-            translated_segments.append(Segment(start=start, end=end, text=translated_text))
-
+        original_segments, translated_segments, _report = validate_transcription_items(
+            items,
+            chunk_start_seconds=time_offset,
+            chunk_duration_seconds=chunk_duration,
+            media_end_seconds=media_end,
+        )
         return original_segments, translated_segments
 
     # ------------------------------------------------------------------ #
