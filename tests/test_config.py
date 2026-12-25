@@ -62,6 +62,18 @@ def test_corrupted_settings_json_not_silently_overwritten_on_load(isolated_app_d
     assert settings_file.read_text(encoding="utf-8") == corrupt_raw
 
 
+def test_settings_json_with_utf8_bom_loads_cleanly(isolated_app_dir: Path):
+    settings_file = isolated_app_dir / "settings.json"
+    settings_file.write_bytes(
+        json.dumps({"theme": "dark", "language": "fa", "onboarding_done": True}).encode("utf-8-sig")
+    )
+    loaded = Settings.load()
+    assert loaded.load_warning is None
+    assert loaded.theme == "dark"
+    assert loaded.language == "fa"
+    assert loaded.onboarding_done is True
+
+
 def test_atomic_write_failed_replace_preserves_existing_file_and_cleans_temp(tmp_path: Path):
     target = tmp_path / "data.json"
     target.write_text('{"good": true}', encoding="utf-8")

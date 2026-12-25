@@ -88,7 +88,7 @@ def load_json_safe(path: Path) -> Tuple[Optional[Any], Optional[str]]:
     if not target.exists():
         return None, None
     try:
-        raw = target.read_text(encoding="utf-8")
+        raw = target.read_text(encoding="utf-8-sig")
     except OSError as exc:
         return None, f"Could not read '{target.name}': {exc}"
     try:
