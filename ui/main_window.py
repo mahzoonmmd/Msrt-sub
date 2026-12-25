@@ -137,7 +137,7 @@ class MainWindow(QMainWindow):
             on_show_info=self._show_onboarding,
         )
         self.srt_page = SrtPage(self.settings, self.usage, self.banner, history=self.history)
-        self.history_page = HistoryPage(self.settings, self.history)
+        self.history_page = HistoryPage(self.settings, self.history, banner=self.banner)
         self.settings_page = SettingsPage(
             self.settings, self.usage, self.banner,
             on_theme_change=self._on_theme_change,

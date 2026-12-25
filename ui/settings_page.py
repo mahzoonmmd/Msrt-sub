@@ -1,36 +1,51 @@
 """
 settings_page.py
 -----------------
-API key entry, live daily token-usage meter (24h auto-reset), theme
-toggle and interface language toggle — grouped into clear labeled
-sections rather than a stack of look-alike cards.
+Secure OS-backed API key management, local 24h token-usage meter (clearly
+distinguished from official Gemini quotas/billing), theme toggle, and
+interface language toggle.
 """
 from __future__ import annotations
 
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
-    QComboBox, QProgressBar,
+    QComboBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QProgressBar,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
 )
 
-from app.i18n import t
 from app.config import Settings, UsageTracker
+from app.credentials import CredentialStorageError
+from app.i18n import t
+from app.storage import StorageError
 from app.styles import DARK, LIGHT
-from ui.widgets import SuccessBanner, Divider
 from ui.icons import icon as get_icon
+from ui.widgets import Divider, SuccessBanner
 
-DAILY_TOKEN_ESTIMATE = 400_000  # soft visual reference for the usage bar
+DAILY_TOKEN_ESTIMATE = 400_000  # soft local visual reference (not an official Gemini quota)
 
 
-def _section_label(text_key: str = "") -> QLabel:
+def _section_label() -> QLabel:
     lbl = QLabel()
     lbl.setObjectName("SectionLabel")
     return lbl
 
 
 class SettingsPage(QWidget):
-    def __init__(self, settings: Settings, usage: UsageTracker, banner: SuccessBanner,
-                 on_theme_change, on_language_change, parent=None):
+    def __init__(
+        self,
+        settings: Settings,
+        usage: UsageTracker,
+        banner: SuccessBanner,
+        on_theme_change,
+        on_language_change,
+        parent=None,
+    ):
         super().__init__(parent)
         self.settings = settings
         self.usage = usage
@@ -42,7 +57,7 @@ class SettingsPage(QWidget):
         self.retranslate()
 
         self._timer = QTimer(self)
-        self._timer.timeout.connect(self._refresh_usage)
+        self._timer.timeout.connect(self._on_timer_tick)
         self._timer.start(15_000)
         self._refresh_usage()
 
@@ -109,6 +124,11 @@ class SettingsPage(QWidget):
         self.usage_detail.setObjectName("HelperText")
         root.addWidget(self.usage_detail)
 
+        self.usage_note = QLabel()
+        self.usage_note.setObjectName("MetaText")
+        self.usage_note.setWordWrap(True)
+        root.addWidget(self.usage_note)
+
         root.addWidget(Divider())
 
         # ---------------- Appearance section ----------------
@@ -143,6 +163,14 @@ class SettingsPage(QWidget):
 
         root.addStretch()
 
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._refresh_usage()
+
+    def _on_timer_tick(self) -> None:
+        if self.isVisible():
+            self._refresh_usage()
+
     def retranslate(self) -> None:
         lang = self.settings.language
         self.title.setText(t("nav.settings", lang))
@@ -153,6 +181,7 @@ class SettingsPage(QWidget):
         self.save_btn.setText(t("settings.save", lang))
         self.usage_section_label.setText(t("settings.section_usage", lang))
         self.usage_title.setText(t("settings.usage", lang))
+        self.usage_note.setText(t("settings.usage_note", lang))
         self.refresh_usage_btn.setText(t("settings.refresh", lang))
         self.appearance_section_label.setText(t("settings.section_appearance", lang))
         self.theme_label.setText(t("settings.theme", lang))
@@ -184,29 +213,54 @@ class SettingsPage(QWidget):
         self._apply_icon_colors()
 
     def _save_api_key(self) -> None:
-        self.settings.api_key = self.api_input.text().strip()
-        self.settings.save()
-        self.banner.show_message(t("settings.saved", self.settings.language), 1800)
+        lang = self.settings.language
+        raw_key = self.api_input.text().strip()
+        try:
+            self.settings.save_api_key(raw_key)
+        except CredentialStorageError as exc:
+            self.banner.show_message(f"{t('settings.api_key_error', lang)} {exc}", 4500, kind="error")
+            return
+
+        try:
+            self.settings.save()
+        except StorageError as exc:
+            self.banner.show_message(f"{t('settings.save_error', lang)} {exc}", 4000, kind="error")
+            return
+
+        msg_key = "settings.saved" if raw_key else "settings.api_key_removed"
+        self.banner.show_message(t(msg_key, lang), 1800)
 
     def _theme_changed(self, _index: int) -> None:
         theme = self.theme_combo.currentData()
         self.settings.theme = theme
-        self.settings.save()
+        try:
+            self.settings.save()
+        except StorageError as exc:
+            self.banner.show_message(
+                f"{t('settings.save_error', self.settings.language)} {exc}", 3500, kind="error"
+            )
         self.on_theme_change(theme)
 
     def _language_changed(self, _index: int) -> None:
         language = self.lang_combo.currentData()
         self.settings.language = language
-        self.settings.save()
+        try:
+            self.settings.save()
+        except StorageError as exc:
+            self.banner.show_message(
+                f"{t('settings.save_error', language)} {exc}", 3500, kind="error"
+            )
         self.on_language_change(language)
 
     def _refresh_usage(self) -> None:
         self.usage.refresh()
-        used = min(self.usage.tokens_used, DAILY_TOKEN_ESTIMATE)
+        snap = self.usage.snapshot()
+        used = min(snap.tokens_used, DAILY_TOKEN_ESTIMATE)
         self.usage_bar.setValue(used)
-        hours = self.usage.seconds_until_reset // 3600
-        minutes = (self.usage.seconds_until_reset % 3600) // 60
+        hours = snap.seconds_until_reset // 3600
+        minutes = (snap.seconds_until_reset % 3600) // 60
         lang = self.settings.language
         self.usage_detail.setText(
-            f"{self.usage.tokens_used:,} tokens  ·  {t('settings.usage_reset', lang)} {hours}h {minutes}m"
+            f"{snap.tokens_used:,} / {DAILY_TOKEN_ESTIMATE:,} tokens (local)  ·  "
+            f"{t('settings.usage_reset', lang)} {hours}h {minutes}m"
         )

@@ -20,6 +20,22 @@ def has_ffmpeg() -> bool:
     return bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
 
 
+@pytest.fixture(autouse=True)
+def isolated_credential_store():
+    """Never touch the host OS credential manager / Keychain during automated tests."""
+    from app.credentials import (
+        CredentialStore,
+        InMemoryCredentialBackend,
+        set_default_credential_store,
+    )
+
+    backend = InMemoryCredentialBackend()
+    store = CredentialStore(backend=backend)
+    set_default_credential_store(store)
+    yield store
+    set_default_credential_store(None)
+
+
 @pytest.fixture
 def isolated_app_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Redirect MSRT persistence files into an isolated temporary directory."""
@@ -39,7 +55,7 @@ def isolated_app_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(history_mod, "HISTORY_FILE", history_file, raising=False)
 
     if hasattr(config_mod, "get_app_dir"):
-        monkeypatch.setattr(config_mod, "get_app_dir", lambda: app_dir)
+        monkeypatch.setattr(config_mod, "get_app_dir", lambda create=True: app_dir)
 
     return app_dir
 
