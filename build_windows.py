@@ -2,30 +2,25 @@
 build_windows.py
 -----------------
 Builds the standalone Windows executable with PyInstaller.
-(Formerly build.py — renamed when macOS support was added; see
-build_macos.py for the macOS .app/.dmg build.)
 
 Prerequisites (place these before running):
   resources/ffmpeg.exe   - static ffmpeg build (e.g. from gyan.dev)
   resources/ffprobe.exe  - static ffprobe build, same source
 
-  resources/logo.png and resources/icon.ico already ship in this repo
-  (the app's real logo, pre-rendered with rounded corners as a
-  multi-size Windows .ico). Only replace them if you want new branding.
-
-Note: the video preview player uses QtMultimedia. PyInstaller's PyQt6
-hook normally bundles the required Qt multimedia plugins automatically,
-but it's worth actually playing a video in the built dist/MSRT.exe once
-before shipping, in case a plugin needs to be added manually via
---add-binary for your PyInstaller/PyQt6 version.
+  resources/logo.png and resources/icon.ico already ship in this repo.
+  Note on redistribution: when distributing bundled FFmpeg binaries,
+  include the corresponding FFmpeg license notice (LGPL/GPL matching the
+  build configuration you selected).
 
 Usage:
-    python build.py
+    pip install -r requirements-build.txt
+    python build_windows.py
 
 Output:
     dist/MSRT.exe
 """
-import shutil
+from __future__ import annotations
+
 import subprocess
 import sys
 from pathlib import Path
@@ -36,7 +31,7 @@ RESOURCES = ROOT / "resources"
 
 def ensure_prereqs() -> bool:
     missing = []
-    for name in ("ffmpeg.exe", "ffprobe.exe"):
+    for name in ("ffmpeg.exe", "ffprobe.exe", "icon.ico"):
         if not (RESOURCES / name).exists():
             missing.append(name)
 
@@ -44,7 +39,7 @@ def ensure_prereqs() -> bool:
         print("Missing required files before building:")
         for m in missing:
             print(f"  - resources/{m}")
-        print("\nSee the docstring at the top of build.py for how to obtain them.")
+        print("\nSee the docstring at the top of build_windows.py for how to obtain them.")
         return False
     return True
 
@@ -65,6 +60,8 @@ def main() -> int:
         "--windowed",
         "--name", "MSRT",
         "--icon", str(RESOURCES / "icon.ico"),
+        # Ensure Windows Credential Manager backend for `keyring` is bundled.
+        "--hidden-import", "keyring.backends.Windows",
     ]
     for entry in add_data:
         args += ["--add-data", entry]

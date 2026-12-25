@@ -1,15 +1,9 @@
 name: build-macos
 
-# Builds and smoke-tests the real macOS app on a hosted Apple-silicon
-# runner. This exists because development happens without any Mac
-# hardware available — this workflow is the only way to get a build
-# that has actually run on macOS rather than just being cross-platform
-# "by inspection". It runs on every push/PR that touches app code, and
-# uploads the .app/.dmg as a downloadable artifact; pushing (or
-# creating, from the GitHub Releases UI) any tag attaches the .dmg to
-# that tag's Release. You can also just click "Run workflow" below
-# (Actions tab) any time, with no tag involved, and download the
-# MSRT-macos artifact from that run once it finishes.
+# Builds and smoke-tests the macOS application bundle on a hosted Apple Silicon
+# runner. Least-privilege permissions: the build job runs with read-only
+# contents permission; release attachment happens in a separate job that runs
+# only on trusted tag pushes or manual workflow_dispatch (never on PRs).
 
 on:
   push:
@@ -21,6 +15,7 @@ on:
       - "main.py"
       - "build_macos.py"
       - "requirements.txt"
+      - "requirements-build.txt"
       - "resources/**"
       - ".github/workflows/build-macos.yml"
   pull_request:
@@ -30,7 +25,9 @@ on:
       - "main.py"
       - "build_macos.py"
       - "requirements.txt"
+      - "requirements-build.txt"
       - "resources/**"
+      - ".github/workflows/build-macos.yml"
   workflow_dispatch:
     inputs:
       release_tag:
@@ -38,64 +35,56 @@ on:
         required: false
         default: ""
 
+permissions:
+  contents: read
+
 jobs:
   build:
-    runs-on: macos-14   # Apple Silicon (arm64) hosted runner
-    permissions:
-      contents: write   # needed for the "Attach .dmg to GitHub Release" step to
-                         # create/update a release on a tag push (the default
-                         # GITHUB_TOKEN is read-only unless granted this)
+    runs-on: macos-14
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: "requirements*.txt"
 
-      - name: Install Python dependencies
+      - name: Install Python build dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-build.txt
 
-      - name: Install ffmpeg via Homebrew and vendor the binaries
+      - name: Stage FFmpeg binaries and audit dynamic library dependencies
         run: |
           brew install ffmpeg
           cp "$(brew --prefix ffmpeg)/bin/ffmpeg" resources/ffmpeg
           cp "$(brew --prefix ffmpeg)/bin/ffprobe" resources/ffprobe
           chmod +x resources/ffmpeg resources/ffprobe
-          # Sanity check they actually run before spending time on a full build.
           resources/ffmpeg -version
           resources/ffprobe -version
+          echo "=== otool -L audit (Homebrew binaries are dynamically linked!) ==="
+          otool -L resources/ffmpeg || true
+          otool -L resources/ffprobe || true
 
       - name: Generate icon.icns if missing
         run: |
           if [ ! -f resources/icon.icns ]; then
+            pip install pillow
             python scripts/make_icns.py
           fi
 
-      - name: Headless import / smoke test
-        run: |
-          # No display on the runner, and no real video/API access either —
-          # this is the same kind of smoke test used during development:
-          # confirm every module imports cleanly and core data-model logic
-          # (SRT parsing/generation, word re-chunking) behaves correctly,
-          # using the offscreen Qt platform plugin.
-          QT_QPA_PLATFORM=offscreen python -c "
-          import app.config, app.srt_utils, app.history, app.i18n, app.ffmpeg_utils, app.gemini_client, app.workers
-          import ui.main_window
-          from app.srt_utils import Segment, segments_to_srt, parse_srt, rechunk_by_words
-          segs = [Segment(0.0, 2.0, 'hello world this is a test'), Segment(2.0, 4.0, 'of the macOS build pipeline')]
-          srt = segments_to_srt(segs)
-          assert '-->' in srt
-          back = parse_srt(srt)
-          assert len(back) == len(segs)
-          flowed = rechunk_by_words(segs, 3)
-          assert len(flowed) > 0
-          print('Smoke test OK:', len(srt), 'chars of SRT generated and re-parsed')
-          "
+      - name: Deterministic source smoke test
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python main.py --smoke-test
 
       - name: Build MSRT.app and MSRT.dmg
-        run: python build_macos.py
+        # Note: CI stages Homebrew ffmpeg (dynamically linked) so `--allow-dynamic-ffmpeg`
+        # is passed here. For public distribution on clean Macs without Homebrew, replace
+        # resources/ffmpeg and resources/ffprobe with pinned static arm64 binaries.
+        run: python build_macos.py --allow-dynamic-ffmpeg
 
       - name: Verify the .app bundle structure
         run: |
@@ -103,26 +92,18 @@ jobs:
           plutil -lint "dist/MSRT.app/Contents/Info.plist"
           echo "Bundle structure OK: executable present and Info.plist valid"
 
-      - name: Best-effort GUI launch smoke test (non-blocking)
-        continue-on-error: true
+      - name: Deterministic bundled binary smoke test
+        env:
+          QT_QPA_PLATFORM: offscreen
         run: |
-          # Launching the real GUI binary on a CI runner (no interactive login
-          # session, possible Gatekeeper/quarantine prompts on a freshly-built
-          # ad-hoc-signed app) is inherently flaky and not a reliable pass/fail
-          # signal - the bundle-structure check above is the real gate. This
-          # step is kept only to surface a crash log for debugging; it never
-          # fails the build.
-          QT_QPA_PLATFORM=offscreen "dist/MSRT.app/Contents/MacOS/MSRT" --smoke-test > /tmp/msrt_launch.log 2>&1 &
-          APP_PID=$!
-          sleep 5
-          if kill -0 "$APP_PID" 2>/dev/null; then
-            echo "MSRT launched and is still running after 5s (PID $APP_PID)"
-            kill "$APP_PID" 2>/dev/null || true
-          else
-            echo "MSRT exited within 5s - this is informational only, see output below:"
-          fi
-          echo "--- process output ---"
-          cat /tmp/msrt_launch.log || true
+          python -c '
+          import subprocess, sys
+          proc = subprocess.run(
+              ["dist/MSRT.app/Contents/MacOS/MSRT", "--smoke-test"],
+              timeout=30,
+          )
+          sys.exit(proc.returncode)
+          '
 
       - uses: actions/upload-artifact@v4
         with:
@@ -132,8 +113,20 @@ jobs:
             dist/MSRT.dmg
           retention-days: 30
 
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/') || github.event.inputs.release_tag != '')
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MSRT-macos
+          path: dist
+
       - name: Attach .dmg to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/') || github.event.inputs.release_tag != ''
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.release_tag || github.ref_name }}

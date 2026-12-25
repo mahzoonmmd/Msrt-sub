@@ -95,3 +95,68 @@ def test_rechunk_worker_rebuild_detailed_matches_rebuild():
     s_srt2, t_srt2 = RechunkWorker.rebuild(src, tr, 3)
     assert len(sf) == 2 and len(tf) == 2
     assert s_srt == s_srt2 and t_srt == t_srt2
+
+
+def test_video_worker_silent_video_and_pre_cancel_and_unexpected_error(tmp_path: Path):
+    c0 = tmp_path / "c0.mp3"
+    c0.write_bytes(b"a")
+    chunks = [AudioChunk(0, c0, 0.0, 5.0, 5.0)]
+
+    # 1. Completely silent video -> clear "No speech detected" failure.
+    errors: list[str] = []
+    with patch("app.workers.extract_and_split_audio", return_value=chunks), \
+         patch("app.gemini_client.GeminiClient.transcribe_translate_chunk", return_value=([], [])):
+        w = VideoPipelineWorker("key", "silent.mp4", "en", 6)
+        w.failed.connect(errors.append)
+        w.run()
+    assert len(errors) == 1 and "No speech" in errors[0]
+
+    # 2. Pre-cancelled worker emits cancelled without calling ffmpeg.
+    cancelled: list[bool] = []
+    w2 = VideoPipelineWorker("key", "v.mp4", "en", 6)
+    w2.cancelled.connect(lambda: cancelled.append(True))
+    w2.cancel()
+    assert w2.is_cancelled
+    w2.run()
+    assert cancelled == [True]
+
+    # 3. Unexpected exception surfaces cleanly via failed signal.
+    err2: list[str] = []
+    with patch("app.workers.extract_and_split_audio", side_effect=RuntimeError("unexpected disk failure")):
+        w3 = VideoPipelineWorker("key", "v.mp4", "en", 6)
+        w3.failed.connect(err2.append)
+        w3.run()
+    assert err2 == ["unexpected disk failure"]
+
+
+def test_srt_worker_empty_srt_pre_cancel_and_retry_progress():
+    # 1. Empty/invalid SRT produces clear error.
+    errors: list[str] = []
+    w = SrtTranslateWorker("key", srt_text="not valid srt at all", source_lang="en", target_lang="fa")
+    w.failed.connect(errors.append)
+    w.run()
+    assert len(errors) == 1
+
+    # 2. Pre-cancelled SRT worker emits cancelled.
+    cancelled: list[bool] = []
+    w2 = SrtTranslateWorker("key", srt_text="1\n00:00:00,000 --> 00:00:01,000\nHi\n", source_lang="en", target_lang="fa")
+    w2.cancelled.connect(lambda: cancelled.append(True))
+    w2.cancel()
+    assert w2.is_cancelled
+    w2.run()
+    assert cancelled == [True]
+
+    # 3. Retry callback forwards formatted retry progress detail.
+    details: list[tuple[str, dict]] = []
+
+    def fake_translate_with_retry(self, segs, src, tgt):
+        if self.on_retry:
+            self.on_retry(2, 4, 3.0, "http_429")
+        return [Segment(s.start, s.end, "سلام", start_ms=s.start_ms, end_ms=s.end_ms) for s in segs]
+
+    with patch("app.gemini_client.GeminiClient.translate_segments", fake_translate_with_retry):
+        w3 = SrtTranslateWorker("key", srt_text="1\n00:00:00,000 --> 00:00:01,000\nHi\n", source_lang="en", target_lang="fa")
+        w3.progress_detail.connect(lambda k, p: details.append((k, p)))
+        w3.run()
+    assert any(k == "process.step_retrying" and p["attempt"] == 2 for k, p in details)
+

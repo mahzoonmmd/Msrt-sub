@@ -62,3 +62,15 @@ def test_configure_logging_writes_rotating_sanitized_logs_with_job_id(tmp_path: 
     for h in list(root.handlers):
         root.removeHandler(h)
         h.close()
+
+
+def test_configure_logging_handles_unwritable_dir_gracefully(tmp_path: Path):
+    assert sanitize_log_text("") == ""
+    # Passing a file path as log_dir forces mkdir/handler OSError -> graceful NullHandler fallback.
+    blocker = tmp_path / "not_a_dir"
+    blocker.write_text("file", encoding="utf-8")
+    result = configure_logging(log_dir=blocker, debug=False)
+    assert result is None
+    root = logging.getLogger("msrt")
+    assert any(isinstance(h, logging.NullHandler) for h in root.handlers)
+

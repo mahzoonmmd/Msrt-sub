@@ -158,3 +158,45 @@ def test_get_audio_duration_seconds_valid_file(synthetic_media_factory):
     dur = get_audio_duration_seconds(video)
     assert math.isfinite(dur)
     assert dur == pytest.approx(3.0, abs=0.25)
+
+
+@pytest.mark.integration
+def test_legacy_extract_audio_and_stream_copy_split(synthetic_media_factory, tmp_path: Path):
+    video = synthetic_media_factory(name="legacy_split.mp4", duration=7.0)
+    extracted = ff.extract_audio(video, tmp_path / "ext")
+    assert extracted.exists() and extracted.stat().st_size > 0
+
+    single = split_audio_fixed_chunks(extracted, chunk_seconds=30.0)
+    assert single == [extracted]
+
+    multi = split_audio_fixed_chunks(extracted, chunk_seconds=3.0)
+    assert len(multi) >= 2
+    assert all(p.exists() and p.stat().st_size > 0 for p in multi)
+
+
+@pytest.mark.integration
+def test_manifest_parser_falls_back_to_ffprobe_when_csv_times_missing(synthetic_media_factory, tmp_path: Path):
+    video = synthetic_media_factory(name="fb.mp4", duration=3.0)
+    audio = ff.extract_audio(video, tmp_path / "ext")
+    manifest = tmp_path / "ext" / "bad.csv"
+    manifest.write_text(f"{audio.name},N/A,N/A\n", encoding="utf-8")
+
+    chunks = ff._parse_segment_manifest(manifest, tmp_path / "ext", audio_relative_offset=0.0)
+    assert len(chunks) == 1
+    assert chunks[0].start_seconds == pytest.approx(0.0)
+    assert chunks[0].duration_seconds == pytest.approx(3.0, abs=0.25)
+
+
+def test_terminate_active_processes_reaps_running_child():
+    import subprocess as sp
+
+    proc = sp.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    with ff._ACTIVE_PROCS_LOCK:
+        ff._ACTIVE_PROCS.add(proc)
+    try:
+        ff.terminate_active_processes()
+        assert proc.poll() is not None
+    finally:
+        with ff._ACTIVE_PROCS_LOCK:
+            ff._ACTIVE_PROCS.discard(proc)
+

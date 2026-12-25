@@ -112,3 +112,31 @@ def test_failed_migration_preserves_legacy_key_without_data_loss(isolated_app_di
     assert loaded.credential_error is not None
     persisted = json.loads(settings_path.read_text(encoding="utf-8"))
     assert persisted["api_key"] == "AIzaLegacyPreserve"
+
+
+def test_credential_store_read_delete_errors_and_empty_set_deletes():
+    backend = InMemoryCredentialBackend()
+    store = CredentialStore(backend=backend)
+    store.set_api_key("AIzaTemp")
+    # Setting whitespace-only key deletes existing credential cleanly.
+    store.set_api_key("   ")
+    assert store.get_api_key() == ""
+
+    read_fail = CredentialStore(backend=InMemoryCredentialBackend(fail_on_read=True))
+    with pytest.raises(CredentialStorageError):
+        read_fail.get_api_key()
+
+    del_fail = CredentialStore(backend=InMemoryCredentialBackend(fail_on_delete=True))
+    with pytest.raises(CredentialStorageError):
+        del_fail.delete_api_key()
+
+    class PasswordDeleteError(Exception):
+        pass
+
+    class MissingOnDeleteBackend(InMemoryCredentialBackend):
+        def delete_password(self, service_name: str, username: str) -> None:
+            raise PasswordDeleteError("not found")
+
+    # Idempotent delete ignores PasswordDeleteError cleanly.
+    CredentialStore(backend=MissingOnDeleteBackend()).delete_api_key()
+

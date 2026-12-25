@@ -1,5 +1,5 @@
 ; MSRT installer script for Inno Setup 6
-; Build dist/MSRT.exe first (python build.py), then compile this script.
+; Build dist/MSRT.exe first (python build_windows.py), then compile this script.
 
 #define MyAppName "MSRT"
 #define MyAppVersion "1.0.0"
