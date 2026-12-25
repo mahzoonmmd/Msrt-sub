@@ -1,33 +1,15 @@
 name: build-macos
 
 # Builds and smoke-tests the macOS application bundle on a hosted Apple Silicon
-# runner. Least-privilege permissions: the build job runs with read-only
-# contents permission; release attachment happens in a separate job that runs
-# only on trusted tag pushes or manual workflow_dispatch (never on PRs).
+# runner. Triggered manually (workflow_dispatch) or on release tags so PR/push
+# checks are not blocked by GitHub Actions macOS arm64 runner queue capacity.
+# Least-privilege permissions: the build job runs with read-only contents
+# permission; release attachment happens in a separate job only on tags or
+# explicit release_tag input.
 
 on:
   push:
-    branches: [main]
     tags: ["*"]
-    paths:
-      - "app/**"
-      - "ui/**"
-      - "main.py"
-      - "build_macos.py"
-      - "requirements.txt"
-      - "requirements-build.txt"
-      - "resources/**"
-      - ".github/workflows/build-macos.yml"
-  pull_request:
-    paths:
-      - "app/**"
-      - "ui/**"
-      - "main.py"
-      - "build_macos.py"
-      - "requirements.txt"
-      - "requirements-build.txt"
-      - "resources/**"
-      - ".github/workflows/build-macos.yml"
   workflow_dispatch:
     inputs:
       release_tag:

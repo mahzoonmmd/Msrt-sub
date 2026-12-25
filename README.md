@@ -62,7 +62,7 @@ Pass `--debug` or set `MSRT_DEBUG=1` for verbose debug diagnostics.
 | Build script | `build_windows.py` | `build_macos.py` |
 | Supported desktop target | Windows 10 / 11 (x64) | macOS 12+ |
 
-> **Note on Linux:** GitHub Actions CI runs automated tests on Ubuntu Linux to verify portable core logic and headless Qt behavior, alongside Windows and macOS runners. Officially packaged desktop builds target Windows and macOS.
+> **Note on Linux:** GitHub Actions CI runs automated tests on Ubuntu Linux and Windows runners to verify portable core logic, FFmpeg integration, and headless Qt behavior. Officially packaged desktop builds target Windows and macOS.
 
 ## Tech stack
 
@@ -147,7 +147,7 @@ python build_macos.py            # -> dist/MSRT.app, dist/MSRT.dmg
 - Each audio chunk must fit within Gemini's inline payload limit (~10 minutes at 64 kbps mono MP3 ≈ 4.8 MiB raw / 6.4 MiB Base64).
 - Synchronous HTTP requests in flight cannot be aborted mid-socket before completing or timing out (bounded by connect/read timeouts).
 - Multi-instance simultaneous edits to settings/history use atomic file replacement with last-writer-wins semantics.
-- macOS `.app`/`.dmg` packaging and Gatekeeper behavior cannot be verified locally on Windows; CI validates macOS packaging on hosted Apple Silicon runners.
+- macOS `.app`/`.dmg` packaging and Gatekeeper behavior cannot be verified locally on Windows; `build-macos.yml` can be run manually via `workflow_dispatch` or on release tags.
 
 ## License
 
