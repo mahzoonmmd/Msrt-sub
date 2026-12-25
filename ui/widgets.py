@@ -49,18 +49,24 @@ def bidi_html(text: str, lang_hint: str | None = None) -> str:
     )
 
 
+_BIDI_STYLESHEET = (
+    "<style>"
+    "p{unicode-bidi:plaintext;font-family:'Vazirmatn','Segoe UI',sans-serif;"
+    "line-height:1.85;font-size:14px;margin:2px 0;padding:5px 8px;border-radius:6px;}"
+    "p.r{direction:rtl;text-align:right;}"
+    "p.l{direction:ltr;text-align:left;}"
+    "</style>"
+)
+
+
 def _bidi_paragraph(text: str, lang_hint: str | None) -> str:
     """One bidi-safe <p> — used so each cue becomes its own QTextBlock,
     which lets highlight_index() and click-to-seek target it precisely."""
-    base_dir = "rtl" if (lang_hint in RTL_LANGS or (lang_hint is None and is_probably_rtl(text))) else "ltr"
-    align = "right" if base_dir == "rtl" else "left"
+    is_rtl = lang_hint in RTL_LANGS or (lang_hint is None and is_probably_rtl(text))
+    base_dir = "rtl" if is_rtl else "ltr"
+    cls = "r" if is_rtl else "l"
     escaped = htmlmod.escape(text).replace("\n", "<br/>") if text else "&nbsp;"
-    return (
-        f'<p dir="{base_dir}" style="unicode-bidi:plaintext; direction:{base_dir}; '
-        f'text-align:{align}; font-family:\'Vazirmatn\',\'Segoe UI\',sans-serif; '
-        f'line-height:1.85; font-size:14px; margin:2px 0; padding:5px 8px; '
-        f'border-radius:6px;">{escaped}</p>'
-    )
+    return f'<p dir="{base_dir}" class="{cls}">{escaped}</p>'
 
 
 class BidiTextEdit(QTextEdit):
@@ -99,8 +105,12 @@ class BidiTextEdit(QTextEdit):
     def set_segments(self, segments, lang_hint: str | None = None) -> None:
         """Render one paragraph per segment (same order), enabling
         highlight_index() and click-to-seek to target an exact cue."""
-        html = "".join(_bidi_paragraph(seg.text, lang_hint) for seg in segments) or _bidi_paragraph("", lang_hint)
-        self.setHtml(html)
+        parts = [_BIDI_STYLESHEET]
+        if segments:
+            parts.extend(_bidi_paragraph(seg.text, lang_hint) for seg in segments)
+        else:
+            parts.append(_bidi_paragraph("", lang_hint))
+        self.setHtml("".join(parts))
         self._segment_count = len(segments)
         self._highlighted_index = -1
         self.setExtraSelections([])

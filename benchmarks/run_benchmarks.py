@@ -359,8 +359,16 @@ def bench_history(quick: bool) -> Dict[str, Any]:
                 hfile.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
                 file_size_mb = round(hfile.stat().st_size / (1024 * 1024), 2)
 
-                load_res = _measure(lambda: history_mod.HistoryStore(), iterations=5, warmup=1)
-                store = history_mod.HistoryStore()
+                limit_val = max(1000, n)
+
+                def _new_store(limit=limit_val):
+                    try:
+                        return history_mod.HistoryStore(max_items=limit)
+                    except TypeError:
+                        return history_mod.HistoryStore()
+
+                load_res = _measure(_new_store, iterations=5, warmup=1)
+                store = _new_store()
                 all_res = _measure(lambda s=store: s.all(), iterations=20, warmup=2)
                 save_res = _measure(lambda s=store: s._save(), iterations=5, warmup=1)
 

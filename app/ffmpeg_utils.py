@@ -325,7 +325,11 @@ def _run_subprocess(
                     f"پردازش فایل رسانه‌ای برای بیش از {int(inactivity_timeout)} ثانیه متوقف ماند."
                 )
 
-            time.sleep(0.05)
+            try:
+                proc.wait(timeout=0.02)
+                break
+            except subprocess.TimeoutExpired:
+                pass
 
         rc = proc.wait()
         stdout_bytes = stdout_reader.join_and_get() if stdout_reader else b""
