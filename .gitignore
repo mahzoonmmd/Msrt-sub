@@ -1,12 +1,81 @@
+# Python bytecode & caches
 __pycache__/
-*.pyc
-*.pyo
-build/
-dist/
-*.spec
-.env
-history.json
-installer_output/
+*.py[cod]
+*$py.class
 *.egg-info/
+.eggs/
+
+# Virtual environments & local environment secrets
 .venv/
 venv/
+env/
+.env
+.env.*
+
+# Test, lint, typecheck & coverage caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.hypothesis/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Build, packaging & installer outputs
+build/
+dist/
+dist_installer/
+installer_output/
+installer/Output/
+*.spec
+*.app/
+*.dmg
+*.pkg
+*.msi
+*.exe
+
+# Locally staged FFmpeg/FFprobe binaries & dylibs (must never be committed to Git)
+resources/ffmpeg
+resources/ffprobe
+resources/ffmpeg.exe
+resources/ffprobe.exe
+resources/lib/
+
+# Local runtime app data, secrets, logs, corruption backups & temporary files
+settings.json
+history.json
+usage.json
+secrets.json
+credentials.json
+*.pem
+*.key
+*.corrupt.*
+*.log
+*.log.*
+logs/
+*.tmp
+*.bak
+*.orig
+*.rej
+
+# Local benchmark outputs & ad-hoc test media/subtitles
+benchmarks/*.json
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.webm
+*.mp3
+*.wav
+*.srt
+
+# OS & editor clutter
+.DS_Store
+._*
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo

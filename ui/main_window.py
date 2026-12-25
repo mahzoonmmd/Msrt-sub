@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
 )
 
 from app.config import Settings, UsageTracker, get_resource_path
+from app.ffmpeg_utils import terminate_active_processes
 from app.history import HistoryStore
 from app.i18n import t
 from app.styles import build_stylesheet, DARK, LIGHT
@@ -40,7 +41,7 @@ APP_VERSION = "v1.0"
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, *, enable_onboarding: bool = True):
         super().__init__()
         self.settings = Settings.load()
         self.usage = UsageTracker()
@@ -58,7 +59,7 @@ class MainWindow(QMainWindow):
         self._apply_theme()
         self._apply_layout_direction()
 
-        if not self.settings.onboarding_done:
+        if enable_onboarding and not self.settings.onboarding_done:
             QTimer.singleShot(150, self._show_onboarding)
 
     # ------------------------------------------------------------------ #
@@ -72,6 +73,7 @@ class MainWindow(QMainWindow):
         # ---- Sidebar ----
         self.sidebar = QWidget()
         self.sidebar.setObjectName("Sidebar")
+        self.sidebar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.sidebar.setFixedWidth(216)
         sidebar_layout = QVBoxLayout(self.sidebar)
         sidebar_layout.setContentsMargins(0, 0, 0, 14)
@@ -135,8 +137,8 @@ class MainWindow(QMainWindow):
             self.settings, self.usage, self.history, self.banner,
             on_show_info=self._show_onboarding,
         )
-        self.srt_page = SrtPage(self.settings, self.usage, self.banner)
-        self.history_page = HistoryPage(self.settings, self.history)
+        self.srt_page = SrtPage(self.settings, self.usage, self.banner, history=self.history)
+        self.history_page = HistoryPage(self.settings, self.history, banner=self.banner)
         self.settings_page = SettingsPage(
             self.settings, self.usage, self.banner,
             on_theme_change=self._on_theme_change,
@@ -182,13 +184,14 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ #
     def _apply_theme(self) -> None:
         app = QApplication.instance()
-        app.setStyleSheet(build_stylesheet(self.settings.theme))
+        app.setStyleSheet(build_stylesheet(self.settings.theme, rtl=(self.settings.language == "fa")))
         self._refresh_nav_icons()
 
     def _apply_layout_direction(self) -> None:
         app = QApplication.instance()
         direction = Qt.LayoutDirection.RightToLeft if self.settings.language == "fa" else Qt.LayoutDirection.LeftToRight
         app.setLayoutDirection(direction)
+        self.setLayoutDirection(direction)
 
     def _on_theme_change(self, theme: str) -> None:
         self.settings.theme = theme
@@ -201,6 +204,7 @@ class MainWindow(QMainWindow):
     def _on_language_change(self, language: str) -> None:
         self.settings.language = language
         self._apply_layout_direction()
+        self._apply_theme()
         self.setWindowTitle(t("app.title", language))
         self._retranslate_nav()
         for page in (self.process_page, self.srt_page, self.history_page,
@@ -210,3 +214,11 @@ class MainWindow(QMainWindow):
     def _show_onboarding(self) -> None:
         dialog = OnboardingDialog(self.settings, self)
         dialog.exec()
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        """Cooperatively cancel running workers and reap FFmpeg subprocesses before exit."""
+        terminate_active_processes()
+        self.process_page.shutdown(timeout_ms=3000)
+        self.srt_page.shutdown(timeout_ms=3000)
+        terminate_active_processes()
+        super().closeEvent(event)

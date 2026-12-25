@@ -17,16 +17,34 @@ import html as htmlmod
 from PyQt6.QtCore import Qt, QPropertyAnimation, QTimer, pyqtSignal
 from PyQt6.QtGui import (
     QDragEnterEvent, QDropEvent, QPixmap, QPainter, QPainterPath, QColor,
-    QTextCursor, QTextCharFormat,
+    QPalette, QTextCursor, QTextCharFormat,
 )
 from PyQt6.QtWidgets import (
-    QWidget, QLabel, QVBoxLayout, QHBoxLayout, QPushButton,
-    QGraphicsOpacityEffect, QGraphicsDropShadowEffect, QTextEdit, QFrame,
+    QComboBox, QLabel, QVBoxLayout, QPushButton,
+    QGraphicsOpacityEffect, QSizePolicy, QStyle, QStyleOptionComboBox,
+    QTextEdit, QFrame,
 )
 
-from ui.icons import icon as get_icon
+from ui.icons import icon as get_icon, pixmap as get_pixmap
 
 RTL_LANGS = {"fa", "ar", "he", "ur"}
+
+
+def leading_alignment(is_rtl: bool) -> Qt.AlignmentFlag:
+    """Physical leading-edge alignment (right in RTL, left in LTR).
+
+    Combining AlignAbsolute prevents Qt from mirroring AlignRight into
+    AlignTrailing (physical left) under RightToLeft layouts or letting
+    leading ASCII/digits pull a label to the opposite edge.
+    """
+    horiz = Qt.AlignmentFlag.AlignRight if is_rtl else Qt.AlignmentFlag.AlignLeft
+    return horiz | Qt.AlignmentFlag.AlignAbsolute | Qt.AlignmentFlag.AlignVCenter
+
+
+def trailing_alignment(is_rtl: bool) -> Qt.AlignmentFlag:
+    """Physical trailing-edge alignment (left in RTL, right in LTR)."""
+    horiz = Qt.AlignmentFlag.AlignLeft if is_rtl else Qt.AlignmentFlag.AlignRight
+    return horiz | Qt.AlignmentFlag.AlignAbsolute | Qt.AlignmentFlag.AlignVCenter
 
 
 def is_probably_rtl(text: str) -> bool:
@@ -38,41 +56,68 @@ def is_probably_rtl(text: str) -> bool:
 
 
 def bidi_html(text: str, lang_hint: str | None = None) -> str:
-    """Wrap plain text as bidi-safe HTML for display in a QTextEdit."""
-    base_dir = "rtl" if (lang_hint in RTL_LANGS or (lang_hint is None and is_probably_rtl(text))) else "ltr"
-    align = "right" if base_dir == "rtl" else "left"
-    escaped = htmlmod.escape(text).replace("\n", "<br/>")
-    return (
-        f'<div dir="{base_dir}" style="unicode-bidi:plaintext; direction:{base_dir}; '
-        f'text-align:{align}; font-family:\'Vazirmatn\',\'Segoe UI\',sans-serif; '
-        f'line-height:1.85; font-size:14px;">{escaped}</div>'
-    )
+    """Wrap plain or SRT text as bidi-safe HTML for display in a QTextEdit."""
+    is_rtl = lang_hint in RTL_LANGS or (lang_hint is None and is_probably_rtl(text))
+    base_dir = "rtl" if is_rtl else "ltr"
+    align = "right" if is_rtl else "left"
+    font_family = "'Vazirmatn','Segoe UI','Tahoma',sans-serif" if is_rtl else "'Segoe UI','Vazirmatn',sans-serif"
+    if not text:
+        return (
+            f'<p align="{align}" dir="{base_dir}" style="direction:{base_dir}; '
+            f'text-align:{align}; font-family:{font_family}; line-height:1.85; '
+            f'font-size:14px; margin:2px 0; padding:4px 6px;">&nbsp;</p>'
+        )
+
+    is_srt_blob = "-->" in text
+    lines = text.splitlines()
+    blocks: list[str] = [
+        "<style>"
+        f"p{{font-family:{font_family};line-height:1.8;font-size:14px;margin:1px 0;padding:1px 6px;}}"
+        "p.meta{font-family:'Segoe UI',monospace;font-size:12px;opacity:0.7;margin:2px 0 0 0;}"
+        "</style>"
+    ]
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            blocks.append(f'<p align="{align}" dir="{base_dir}">&nbsp;</p>')
+            continue
+        escaped = htmlmod.escape(line)
+        if is_srt_blob and ("-->" in line or stripped.isdigit()):
+            blocks.append(f'<p class="meta" align="{align}" dir="ltr">{escaped}</p>')
+        else:
+            line_rtl = is_rtl if lang_hint is not None else is_probably_rtl(line)
+            l_dir = "rtl" if line_rtl else "ltr"
+            l_align = "right" if line_rtl else "left"
+            blocks.append(f'<p align="{l_align}" dir="{l_dir}">{escaped}</p>')
+    return "".join(blocks)
+
+
+_BIDI_STYLESHEET = (
+    "<style>"
+    "p{font-family:'Vazirmatn','Segoe UI','Tahoma',sans-serif;"
+    "line-height:1.85;font-size:14px;margin:2px 0;padding:5px 8px;border-radius:6px;}"
+    "</style>"
+)
 
 
 def _bidi_paragraph(text: str, lang_hint: str | None) -> str:
     """One bidi-safe <p> — used so each cue becomes its own QTextBlock,
-    which lets highlight_index() target it precisely."""
-    base_dir = "rtl" if (lang_hint in RTL_LANGS or (lang_hint is None and is_probably_rtl(text))) else "ltr"
-    align = "right" if base_dir == "rtl" else "left"
-    escaped = htmlmod.escape(text) if text else "&nbsp;"
-    return (
-        f'<p dir="{base_dir}" style="unicode-bidi:plaintext; direction:{base_dir}; '
-        f'text-align:{align}; font-family:\'Vazirmatn\',\'Segoe UI\',sans-serif; '
-        f'line-height:1.85; font-size:14px; margin:2px 0; padding:5px 8px; '
-        f'border-radius:6px;">{escaped}</p>'
-    )
+    which lets highlight_index() and click-to-seek target it precisely."""
+    is_rtl = lang_hint in RTL_LANGS or (lang_hint is None and is_probably_rtl(text))
+    base_dir = "rtl" if is_rtl else "ltr"
+    align = "right" if is_rtl else "left"
+    escaped = htmlmod.escape(text).replace("\n", "<br/>") if text else "&nbsp;"
+    return f'<p align="{align}" dir="{base_dir}">{escaped}</p>'
 
 
 class BidiTextEdit(QTextEdit):
     """Read-only rich text viewer tuned for mixed Persian/English content.
     Can render as one flowing block (set_bidi_text) or as one paragraph
     per subtitle cue (set_segments) so a specific line can be highlighted
-    in sync with video playback (highlight_index).
-
-    NOTE: this is the same highlighting mechanism as before the visual
-    redesign (QTextEdit.ExtraSelection targeting a specific QTextBlock)
-    — only the tint color was tuned to the new accent palette.
+    in sync with video playback (highlight_index) and clicked to seek.
     """
+
+    cue_clicked = pyqtSignal(int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -81,18 +126,52 @@ class BidiTextEdit(QTextEdit):
         self._segment_count = 0
         self._highlighted_index = -1
 
+    def loadResource(self, type_: int, name):  # noqa: N802
+        """Block external/local resource loading from rich-text HTML for security."""
+        return None
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        super().mousePressEvent(event)
+        if self._segment_count > 0 and event.button() == Qt.MouseButton.LeftButton:
+            cursor = self.cursorForPosition(event.position().toPoint())
+            idx = cursor.blockNumber()
+            if 0 <= idx < self._segment_count:
+                self.cue_clicked.emit(idx)
+
+    def _apply_doc_direction(self, is_rtl: bool) -> None:
+        direction = Qt.LayoutDirection.RightToLeft if is_rtl else Qt.LayoutDirection.LeftToRight
+        align = (
+            (Qt.AlignmentFlag.AlignRight if is_rtl else Qt.AlignmentFlag.AlignLeft)
+            | Qt.AlignmentFlag.AlignAbsolute
+        )
+        self.setLayoutDirection(direction)
+        opt = self.document().defaultTextOption()
+        opt.setTextDirection(direction)
+        opt.setAlignment(align)
+        self.document().setDefaultTextOption(opt)
+
     def set_bidi_text(self, text: str, lang_hint: str | None = None) -> None:
+        is_rtl = lang_hint in RTL_LANGS or (lang_hint is None and is_probably_rtl(text))
+        self._apply_doc_direction(is_rtl)
         self.setHtml(bidi_html(text, lang_hint))
         self._segment_count = 0
         self._highlighted_index = -1
 
     def set_segments(self, segments, lang_hint: str | None = None) -> None:
         """Render one paragraph per segment (same order), enabling
-        highlight_index() to target an exact cue as the video plays."""
-        html = "".join(_bidi_paragraph(seg.text, lang_hint) for seg in segments) or _bidi_paragraph("", lang_hint)
-        self.setHtml(html)
+        highlight_index() and click-to-seek to target an exact cue."""
+        sample_text = segments[0].text if segments else ""
+        is_rtl = lang_hint in RTL_LANGS or (lang_hint is None and is_probably_rtl(sample_text))
+        self._apply_doc_direction(is_rtl)
+        parts = [_BIDI_STYLESHEET]
+        if segments:
+            parts.extend(_bidi_paragraph(seg.text, lang_hint) for seg in segments)
+        else:
+            parts.append(_bidi_paragraph("", lang_hint))
+        self.setHtml("".join(parts))
         self._segment_count = len(segments)
         self._highlighted_index = -1
+        self.setExtraSelections([])
 
     def highlight_index(self, index: int) -> None:
         """Highlight the paragraph at `index` (from the last set_segments
@@ -121,6 +200,59 @@ class BidiTextEdit(QTextEdit):
         scroll_cursor = QTextCursor(block)
         self.setTextCursor(scroll_cursor)
         self.ensureCursorVisible()
+
+
+class StyledComboBox(QComboBox):
+    """QComboBox with a crisp QPainter chevron centered in its drop-down rect
+    so arrow rendering is identical across Windows/macOS, Light/Dark, and LTR/RTL."""
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
+        opt = QStyleOptionComboBox()
+        self.initStyleOption(opt)
+        arrow_rect = self.style().subControlRect(
+            QStyle.ComplexControl.CC_ComboBox,
+            opt,
+            QStyle.SubControl.SC_ComboBoxArrow,
+            self,
+        )
+        if not arrow_rect.isValid():
+            return
+        color = self.palette().color(QPalette.ColorRole.Text)
+        color.setAlphaF(0.65 if self.isEnabled() else 0.35)
+        pix = get_pixmap("chevron-down", color=color.name(QColor.NameFormat.HexArgb), size=14, stroke=2.0)
+        painter = QPainter(self)
+        x = arrow_rect.x() + (arrow_rect.width() - pix.width()) // 2
+        y = arrow_rect.y() + (arrow_rect.height() - pix.height()) // 2
+        painter.drawPixmap(x, y, pix)
+        painter.end()
+
+
+class ElidedLabel(QLabel):
+    """Single-line QLabel that middle-elides overflowing text (e.g. long filenames)
+    without forcing horizontal scrollbars or pushing sibling action buttons off-screen."""
+
+    def __init__(self, text: str = "", parent=None):
+        super().__init__(text, parent)
+        self._full_text = text
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setMinimumWidth(0)
+        if text:
+            self.setToolTip(text)
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        self._full_text = text
+        self.setToolTip(text)
+        self._update_elided()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._update_elided()
+
+    def _update_elided(self) -> None:
+        avail = max(40, self.width() - 4)
+        elided = self.fontMetrics().elidedText(self._full_text, Qt.TextElideMode.ElideMiddle, avail)
+        super().setText(elided)
 
 
 class NavButton(QPushButton):
@@ -223,8 +355,16 @@ class SuccessBanner(QLabel):
         self._effect = QGraphicsOpacityEffect(self)
         self.setGraphicsEffect(self._effect)
         self._anim = QPropertyAnimation(self._effect, b"opacity")
+        self._display_timer = QTimer(self)
+        self._display_timer.setSingleShot(True)
+        self._display_timer.timeout.connect(self._fade_out)
+        self._hide_timer = QTimer(self)
+        self._hide_timer.setSingleShot(True)
+        self._hide_timer.timeout.connect(self.hide)
 
     def show_message(self, text: str, duration_ms: int = 2000, kind: str = "success") -> None:
+        self._display_timer.stop()
+        self._hide_timer.stop()
         self.setText(text)
         self.setProperty("kind", kind)
         self.style().unpolish(self)
@@ -236,7 +376,7 @@ class SuccessBanner(QLabel):
         self._anim.setStartValue(0.0)
         self._anim.setEndValue(1.0)
         self._anim.start()
-        QTimer.singleShot(duration_ms, self._fade_out)
+        self._display_timer.start(duration_ms)
 
     def _fade_out(self) -> None:
         self._anim.stop()
@@ -244,7 +384,7 @@ class SuccessBanner(QLabel):
         self._anim.setStartValue(1.0)
         self._anim.setEndValue(0.0)
         self._anim.start()
-        QTimer.singleShot(900, self.hide)
+        self._hide_timer.start(900)
 
 
 class DropArea(QFrame):

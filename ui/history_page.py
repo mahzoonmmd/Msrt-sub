@@ -1,35 +1,50 @@
 """
 history_page.py
 ----------------
-Lists every past processing run as compact rows. Clicking a row's
-"view" action reopens it in a read-only detail panel (original /
-translation) without touching the API; a close button on the panel
-hides it again. "Delete" removes an item from disk after confirmation.
+Lists past processing runs with signature-cached refreshes (avoiding
+unnecessary widget reconstruction), read-only detail inspection, and
+safe error handling on export and deletion.
 """
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Optional
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
-    QTabWidget, QMessageBox, QFileDialog,
+    QFileDialog,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
 )
 
-from app.i18n import t
 from app.config import Settings
-from app.history import HistoryStore, HistoryItem
+from app.history import HistoryItem, HistoryStore
+from app.i18n import t
 from app.styles import DARK, LIGHT
-from ui.widgets import Card, BidiTextEdit
 from ui.icons import icon as get_icon
+from ui.widgets import BidiTextEdit, Card, ElidedLabel, SuccessBanner, leading_alignment
 
 
 class HistoryPage(QWidget):
-    def __init__(self, settings: Settings, history: HistoryStore, parent=None):
+    def __init__(
+        self,
+        settings: Settings,
+        history: HistoryStore,
+        banner: Optional[SuccessBanner] = None,
+        parent=None,
+    ):
         super().__init__(parent)
         self.settings = settings
         self.history = history
-        self.detail_item: HistoryItem | None = None
+        self.banner = banner
+        self.detail_item: Optional[HistoryItem] = None
+        self._rendered_signature: Optional[tuple] = None
         self._build_ui()
         self.retranslate()
 
@@ -61,8 +76,10 @@ class HistoryPage(QWidget):
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(self.scroll.Shape.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list_container = QWidget()
         self.list_layout = QVBoxLayout(self.list_container)
+        self.list_layout.setContentsMargins(0, 0, 0, 0)
         self.list_layout.setSpacing(8)
         self.list_layout.addStretch()
         self.scroll.setWidget(self.list_container)
@@ -112,7 +129,10 @@ class HistoryPage(QWidget):
 
     def retranslate(self) -> None:
         lang = self.settings.language
+        lead_align = leading_alignment(lang == "fa")
         self.title.setText(t("nav.history", lang))
+        self.title.setAlignment(lead_align)
+        self.detail_title.setAlignment(lead_align)
         self.empty_label.setText(t("history.empty", lang))
         self.detail_tabs.setTabText(0, t("process.tab_original", lang))
         self.detail_tabs.setTabText(1, t("process.tab_translation", lang))
@@ -121,7 +141,7 @@ class HistoryPage(QWidget):
         self._apply_icon_colors()
         if self.detail_item:
             self.detail_title.setText(self.detail_item.filename)
-        self.refresh()
+        self.refresh(force=True)
 
     def _apply_icon_colors(self) -> None:
         c = DARK if self.settings.theme == "dark" else LIGHT
@@ -132,16 +152,24 @@ class HistoryPage(QWidget):
 
     def apply_theme(self) -> None:
         self._apply_icon_colors()
-        self.refresh()
+        self.refresh(force=True)
 
-    def refresh(self) -> None:
+    def refresh(self, *, force: bool = False) -> None:
         lang = self.settings.language
+        sig = (self.history.version, self.settings.theme, lang)
+        if not force and sig == self._rendered_signature:
+            return
+        self._rendered_signature = sig
+
         c = DARK if self.settings.theme == "dark" else LIGHT
-        # clear existing rows (keep trailing stretch)
+        lead_align = leading_alignment(lang == "fa")
         while self.list_layout.count() > 1:
             item = self.list_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+            widget = item.widget()
+            if widget is not None:
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
 
         items = self.history.all()
         self.empty_wrap.setVisible(len(items) == 0)
@@ -157,17 +185,22 @@ class HistoryPage(QWidget):
             kind_icon = QLabel()
             kind_icon.setFixedSize(18, 18)
             kind_icon.setPixmap(
-                get_icon("film" if item.kind == "video" else "file-text",
-                         color=c["text_tertiary"], size=16).pixmap(16, 16)
+                get_icon(
+                    "film" if item.kind == "video" else "file-text",
+                    color=c["text_tertiary"],
+                    size=16,
+                ).pixmap(16, 16)
             )
             row_layout.addWidget(kind_icon)
 
             info = QVBoxLayout()
-            info.setSpacing(1)
-            name_label = QLabel(item.filename)
+            info.setSpacing(2)
+            name_label = ElidedLabel(item.filename)
             name_label.setObjectName("FieldLabel")
+            name_label.setAlignment(lead_align)
             meta_label = QLabel(f"{item.timestamp_display}  ·  {item.source_lang.upper()}")
             meta_label.setObjectName("MetaText")
+            meta_label.setAlignment(lead_align)
             info.addWidget(name_label)
             info.addWidget(meta_label)
             row_layout.addLayout(info, stretch=1)
@@ -194,16 +227,23 @@ class HistoryPage(QWidget):
             self.list_layout.insertWidget(self.list_layout.count() - 1, row)
 
     def _view(self, item: HistoryItem) -> None:
-        self.detail_item = item
-        self.detail_title.setText(item.filename)
-        self.detail_original.set_bidi_text(item.original_text, item.source_lang)
-        target_lang = "fa" if item.source_lang == "en" else "en"
-        self.detail_translation.set_bidi_text(item.translated_text, target_lang)
+        fresh = self.history.get(item.id) or item
+        self.detail_item = fresh
+        self.detail_title.setText(fresh.filename)
+        self.detail_original.set_bidi_text(fresh.original_text, fresh.source_lang)
+        target_lang = "fa" if fresh.source_lang == "en" else "en"
+        self.detail_translation.set_bidi_text(fresh.translated_text, target_lang)
         self.detail_card.show()
 
     def _close_detail(self) -> None:
         self.detail_card.hide()
         self.detail_item = None
+
+    def _show_error(self, message: str) -> None:
+        if self.banner is not None:
+            self.banner.show_message(message, 4000, kind="error")
+        else:
+            QMessageBox.warning(self, "MSRT", message)
 
     def _download(self, which: str) -> None:
         if not self.detail_item:
@@ -213,16 +253,25 @@ class HistoryPage(QWidget):
         default_name = f"subtitles_{which}.srt"
         path, _ = QFileDialog.getSaveFileName(self, "", default_name, "SubRip Subtitle (*.srt)")
         if path:
-            Path(path).write_text(content, encoding="utf-8-sig")
+            try:
+                Path(path).write_text(content, encoding="utf-8-sig")
+            except OSError as exc:
+                self._show_error(f"{t('process.save_error', self.settings.language)} {exc}")
 
     def _delete(self, item: HistoryItem) -> None:
         lang = self.settings.language
         reply = QMessageBox.question(
-            self, "", t("history.confirm_delete", lang),
+            self,
+            "",
+            t("history.confirm_delete", lang),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if reply == QMessageBox.StandardButton.Yes:
-            self.history.delete(item.id)
+            try:
+                self.history.delete(item.id)
+            except OSError as exc:
+                self._show_error(f"{t('history.delete_error', lang)} {exc}")
+                return
             if self.detail_item and self.detail_item.id == item.id:
                 self.detail_card.hide()
                 self.detail_item = None

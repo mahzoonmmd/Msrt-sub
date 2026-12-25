@@ -4,47 +4,73 @@ build_macos.py
 Builds the standalone macOS app bundle (MSRT.app) with PyInstaller,
 then packages it into a distributable .dmg.
 
-This mirrors build_windows.py exactly in spirit — same PyInstaller
-options, same bundled-resources approach — just swapping the
-Windows-only pieces (icon.ico, .exe binaries, Inno Setup) for their
-macOS equivalents (icon.icns, ffmpeg/ffprobe Mach-O binaries, a .dmg).
-Nothing about the app's actual logic changes; this is packaging only.
-
 Prerequisites (place these before running):
-  resources/ffmpeg    - static macOS ffmpeg binary (no extension)
-  resources/ffprobe   - static macOS ffprobe binary, same source
-                         e.g. https://evermeet.cc/ffmpeg/ (universal
-                         binaries), or `brew install ffmpeg` and copy
-                         the binaries out of the Homebrew prefix.
-                         Must be executable (chmod +x) and, ideally,
-                         codesigned/notarized-compatible (see README).
+  resources/ffmpeg    - STANDALONE static macOS ffmpeg binary (no extension)
+  resources/ffprobe   - STANDALONE static macOS ffprobe binary, same source
+                         IMPORTANT: copying binaries directly from Homebrew
+                         (`$(brew --prefix ffmpeg)/bin/ffmpeg`) does NOT
+                         produce a standalone binary because Homebrew FFmpeg
+                         dynamically links against dylibs under /opt/homebrew
+                         (or /usr/local/opt) that are absent on clean Macs.
+                         Use static macOS builds (verified with `otool -L`)
+                         or bundle/relocate all non-system dylibs inside the
+                         app bundle. Include the matching FFmpeg license
+                         notice when redistributing binaries.
 
-  resources/icon.icns already ships in this repo, generated from the
-  same rounded logo as icon.ico via `python scripts/make_icns.py`.
-
-This script only runs meaningfully on macOS (PyInstaller cross-builds
-are not supported — a macOS build must run on macOS, which is exactly
-what the project's GitHub Actions workflow
-(.github/workflows/build-macos.yml) does on a hosted macOS runner).
+  resources/icon.icns already ships in this repo (see scripts/make_icns.py).
 
 Usage:
+    pip install -r requirements-build.txt
     python build_macos.py
 
 Output:
     dist/MSRT.app
     dist/MSRT.dmg
 """
+from __future__ import annotations
+
+import argparse
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import List
 
 ROOT = Path(__file__).resolve().parent
 RESOURCES = ROOT / "resources"
 DIST = ROOT / "dist"
 
+_ALLOWED_DYLIB_PREFIXES = (
+    "/usr/lib/",
+    "/System/Library/",
+    "@executable_path/",
+    "@loader_path/",
+    "@rpath/",
+)
 
-def ensure_prereqs() -> bool:
+
+def inspect_non_system_dylibs(binary_path: Path) -> List[str]:
+    """Use `otool -L` to detect non-system shared library dependencies on macOS."""
+    proc = subprocess.run(
+        ["otool", "-L", str(binary_path)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    if proc.returncode != 0:
+        return [f"<otool failed: {proc.stderr.strip()}>"]
+
+    external: List[str] = []
+    for line in proc.stdout.splitlines()[1:]:
+        dep = line.strip().split(" (", 1)[0].strip()
+        if not dep:
+            continue
+        if not dep.startswith(_ALLOWED_DYLIB_PREFIXES):
+            external.append(dep)
+    return external
+
+
+def ensure_prereqs(*, allow_dynamic_ffmpeg: bool = False) -> bool:
     if sys.platform != "darwin":
         print(
             "build_macos.py must be run on macOS (PyInstaller cannot cross-build "
@@ -73,6 +99,23 @@ def ensure_prereqs() -> bool:
         print("resources/icon.icns is missing. Generate it with: python scripts/make_icns.py")
         return False
 
+    # Verify bundled ffmpeg/ffprobe do not depend on machine-local Homebrew dylibs.
+    if shutil.which("otool"):
+        for name in ("ffmpeg", "ffprobe"):
+            deps = inspect_non_system_dylibs(RESOURCES / name)
+            if deps:
+                print(f"WARNING: resources/{name} links against non-system dynamic libraries:")
+                for dep in deps[:10]:
+                    print(f"  - {dep}")
+                if len(deps) > 10:
+                    print(f"  ... and {len(deps) - 10} more")
+                if not allow_dynamic_ffmpeg:
+                    print(
+                        "\nRefusing to package a non-standalone binary that will fail on clean Macs.\n"
+                        "Provide static ffmpeg/ffprobe binaries (or pass --allow-dynamic-ffmpeg for local/CI testing)."
+                    )
+                    return False
+
     return True
 
 
@@ -84,8 +127,8 @@ def build_app() -> int:
         "--name", "MSRT",
         "--icon", str(RESOURCES / "icon.icns"),
         "--add-data", f"{RESOURCES}:resources",
-        # macOS apps are always codesigned at least ad-hoc so Gatekeeper/
-        # QtMultimedia's media backend don't choke on an unsigned bundle.
+        # Ensure macOS Keychain backend for `keyring` is bundled.
+        "--hidden-import", "keyring.backends.macOS",
         "--codesign-identity", "-",
         "--osx-bundle-identifier", "com.msrt.app",
         str(ROOT / "main.py"),
@@ -105,8 +148,6 @@ def build_dmg() -> int:
         dmg_path.unlink()
 
     if shutil.which("create-dmg"):
-        # create-dmg (brew install create-dmg) gives a nicer drag-to-Applications
-        # window; fall back to plain hdiutil if it isn't installed.
         result = subprocess.run([
             "create-dmg",
             "--volname", "MSRT",
@@ -128,8 +169,16 @@ def build_dmg() -> int:
     return result.returncode
 
 
-def main() -> int:
-    if not ensure_prereqs():
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Build MSRT.app and MSRT.dmg for macOS.")
+    parser.add_argument(
+        "--allow-dynamic-ffmpeg",
+        action="store_true",
+        help="Allow non-standalone ffmpeg/ffprobe (e.g., Homebrew binaries) for local/CI testing only.",
+    )
+    args = parser.parse_args(argv)
+
+    if not ensure_prereqs(allow_dynamic_ffmpeg=args.allow_dynamic_ffmpeg):
         return 1
 
     rc = build_app()
@@ -143,9 +192,8 @@ def main() -> int:
     print("\nBuild complete: dist/MSRT.app and dist/MSRT.dmg")
     print(
         "Note: this build is only ad-hoc signed (--codesign-identity -), which is "
-        "enough to run locally but will still trigger Gatekeeper's 'unidentified "
-        "developer' warning on another Mac. See README.md for notarizing with a "
-        "real Apple Developer ID if you plan to distribute this build publicly."
+        "not notarized for Gatekeeper distribution. Sign and notarize with an "
+        "Apple Developer ID for public releases."
     )
     return 0
 

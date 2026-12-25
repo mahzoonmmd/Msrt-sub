@@ -1,0 +1,30 @@
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "integration: tests that invoke real FFmpeg/FFprobe binaries",
+    "gui: tests that instantiate PyQt6 widgets (uses offscreen platform)",
+    "slow: longer-running property or integration tests",
+]
+
+[tool.coverage.run]
+source = ["app"]
+omit = [
+    "app/styles.py",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+exclude = [".venv", "build", "dist", "dist_installer"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+ignore = [
+    "E501",  # line length handled conservatively to avoid unrelated churn
+]
