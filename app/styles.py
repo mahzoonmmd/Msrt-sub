@@ -59,16 +59,22 @@ LIGHT = {
     "warning": "#B4680A",
 }
 
-FONT_STACK = '"Segoe UI Variable Text", "Segoe UI", "Vazirmatn", "Tahoma", sans-serif'
+FONT_STACK_LTR = '"Segoe UI Variable Text", "Segoe UI", "Vazirmatn", "Tahoma", sans-serif'
+FONT_STACK_RTL = '"Vazirmatn", "Segoe UI Variable Text", "Segoe UI", "Tahoma", sans-serif'
+FONT_STACK = FONT_STACK_LTR
 
 
-def build_stylesheet(theme: str) -> str:
+def build_stylesheet(theme: str, rtl: bool = False) -> str:
     c = DARK if theme == "dark" else LIGHT
+    font_stack = FONT_STACK_RTL if rtl else FONT_STACK_LTR
+    sidebar_border = f"border-left: 1px solid {c['border']};" if rtl else f"border-right: 1px solid {c['border']};"
+    tab_margin = "margin-left: 18px; margin-right: 0px;" if rtl else "margin-right: 18px; margin-left: 0px;"
+    active_cue_border = f"border-right: 2px solid {c['accent']};" if rtl else f"border-left: 2px solid {c['accent']};"
     return f"""
 QWidget {{
     background: transparent;
     color: {c['text']};
-    font-family: {FONT_STACK};
+    font-family: {font_stack};
     font-size: 13px;
 }}
 
@@ -83,7 +89,7 @@ QDialog {{
 /* ---------- Sidebar ---------- */
 #Sidebar {{
     background: {c['bg']};
-    border-right: 1px solid {c['border']};
+    {sidebar_border}
 }}
 
 #SidebarBrand {{
@@ -231,7 +237,19 @@ QLineEdit, QSpinBox, QComboBox, QTextEdit {{
 QLineEdit:focus, QSpinBox:focus, QComboBox:focus, QTextEdit:focus {{
     border: 1px solid {c['accent']};
 }}
-QComboBox::drop-down {{ border: none; width: 26px; }}
+QComboBox {{
+    min-width: 132px;
+    padding: 7px 12px;
+}}
+QComboBox::drop-down {{
+    border: none;
+    width: 26px;
+}}
+QComboBox::down-arrow {{
+    image: none;
+    width: 0px;
+    height: 0px;
+}}
 QComboBox QAbstractItemView {{
     background: {c['surface']};
     border: 1px solid {c['border']};
@@ -239,6 +257,10 @@ QComboBox QAbstractItemView {{
     selection-color: {c['accent']};
     outline: none;
     padding: 4px;
+}}
+QSpinBox {{
+    min-width: 72px;
+    padding: 6px 8px;
 }}
 QSpinBox::up-button, QSpinBox::down-button {{ width: 18px; }}
 
@@ -253,7 +275,7 @@ QTabBar::tab {{
     background: transparent;
     color: {c['text_secondary']};
     padding: 8px 4px;
-    margin-right: 18px;
+    {tab_margin}
     border-bottom: 2px solid transparent;
     font-weight: 500;
 }}
@@ -318,7 +340,7 @@ QSlider#SeekSlider::handle:horizontal {{
 /* ---------- Synced subtitle highlighting ---------- */
 #ActiveCue {{
     background: {c['accent_soft']};
-    border-left: 2px solid {c['accent']};
+    {active_cue_border}
 }}
 
 /* ---------- Scrollbars ---------- */

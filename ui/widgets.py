@@ -17,16 +17,34 @@ import html as htmlmod
 from PyQt6.QtCore import Qt, QPropertyAnimation, QTimer, pyqtSignal
 from PyQt6.QtGui import (
     QDragEnterEvent, QDropEvent, QPixmap, QPainter, QPainterPath, QColor,
-    QTextCursor, QTextCharFormat,
+    QPalette, QTextCursor, QTextCharFormat,
 )
 from PyQt6.QtWidgets import (
-    QLabel, QVBoxLayout, QPushButton,
-    QGraphicsOpacityEffect, QTextEdit, QFrame,
+    QComboBox, QLabel, QVBoxLayout, QPushButton,
+    QGraphicsOpacityEffect, QSizePolicy, QStyle, QStyleOptionComboBox,
+    QTextEdit, QFrame,
 )
 
-from ui.icons import icon as get_icon
+from ui.icons import icon as get_icon, pixmap as get_pixmap
 
 RTL_LANGS = {"fa", "ar", "he", "ur"}
+
+
+def leading_alignment(is_rtl: bool) -> Qt.AlignmentFlag:
+    """Physical leading-edge alignment (right in RTL, left in LTR).
+
+    Combining AlignAbsolute prevents Qt from mirroring AlignRight into
+    AlignTrailing (physical left) under RightToLeft layouts or letting
+    leading ASCII/digits pull a label to the opposite edge.
+    """
+    horiz = Qt.AlignmentFlag.AlignRight if is_rtl else Qt.AlignmentFlag.AlignLeft
+    return horiz | Qt.AlignmentFlag.AlignAbsolute | Qt.AlignmentFlag.AlignVCenter
+
+
+def trailing_alignment(is_rtl: bool) -> Qt.AlignmentFlag:
+    """Physical trailing-edge alignment (left in RTL, right in LTR)."""
+    horiz = Qt.AlignmentFlag.AlignLeft if is_rtl else Qt.AlignmentFlag.AlignRight
+    return horiz | Qt.AlignmentFlag.AlignAbsolute | Qt.AlignmentFlag.AlignVCenter
 
 
 def is_probably_rtl(text: str) -> bool:
@@ -38,23 +56,46 @@ def is_probably_rtl(text: str) -> bool:
 
 
 def bidi_html(text: str, lang_hint: str | None = None) -> str:
-    """Wrap plain text as bidi-safe HTML for display in a QTextEdit."""
-    base_dir = "rtl" if (lang_hint in RTL_LANGS or (lang_hint is None and is_probably_rtl(text))) else "ltr"
-    align = "right" if base_dir == "rtl" else "left"
-    escaped = htmlmod.escape(text).replace("\n", "<br/>")
-    return (
-        f'<div dir="{base_dir}" style="unicode-bidi:plaintext; direction:{base_dir}; '
-        f'text-align:{align}; font-family:\'Vazirmatn\',\'Segoe UI\',sans-serif; '
-        f'line-height:1.85; font-size:14px;">{escaped}</div>'
-    )
+    """Wrap plain or SRT text as bidi-safe HTML for display in a QTextEdit."""
+    is_rtl = lang_hint in RTL_LANGS or (lang_hint is None and is_probably_rtl(text))
+    base_dir = "rtl" if is_rtl else "ltr"
+    align = "right" if is_rtl else "left"
+    font_family = "'Vazirmatn','Segoe UI','Tahoma',sans-serif" if is_rtl else "'Segoe UI','Vazirmatn',sans-serif"
+    if not text:
+        return (
+            f'<p align="{align}" dir="{base_dir}" style="direction:{base_dir}; '
+            f'text-align:{align}; font-family:{font_family}; line-height:1.85; '
+            f'font-size:14px; margin:2px 0; padding:4px 6px;">&nbsp;</p>'
+        )
+
+    is_srt_blob = "-->" in text
+    lines = text.splitlines()
+    blocks: list[str] = [
+        "<style>"
+        f"p{{font-family:{font_family};line-height:1.8;font-size:14px;margin:1px 0;padding:1px 6px;}}"
+        "p.meta{font-family:'Segoe UI',monospace;font-size:12px;opacity:0.7;margin:2px 0 0 0;}"
+        "</style>"
+    ]
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            blocks.append(f'<p align="{align}" dir="{base_dir}">&nbsp;</p>')
+            continue
+        escaped = htmlmod.escape(line)
+        if is_srt_blob and ("-->" in line or stripped.isdigit()):
+            blocks.append(f'<p class="meta" align="{align}" dir="ltr">{escaped}</p>')
+        else:
+            line_rtl = is_rtl if lang_hint is not None else is_probably_rtl(line)
+            l_dir = "rtl" if line_rtl else "ltr"
+            l_align = "right" if line_rtl else "left"
+            blocks.append(f'<p align="{l_align}" dir="{l_dir}">{escaped}</p>')
+    return "".join(blocks)
 
 
 _BIDI_STYLESHEET = (
     "<style>"
-    "p{unicode-bidi:plaintext;font-family:'Vazirmatn','Segoe UI',sans-serif;"
+    "p{font-family:'Vazirmatn','Segoe UI','Tahoma',sans-serif;"
     "line-height:1.85;font-size:14px;margin:2px 0;padding:5px 8px;border-radius:6px;}"
-    "p.r{direction:rtl;text-align:right;}"
-    "p.l{direction:ltr;text-align:left;}"
     "</style>"
 )
 
@@ -64,9 +105,9 @@ def _bidi_paragraph(text: str, lang_hint: str | None) -> str:
     which lets highlight_index() and click-to-seek target it precisely."""
     is_rtl = lang_hint in RTL_LANGS or (lang_hint is None and is_probably_rtl(text))
     base_dir = "rtl" if is_rtl else "ltr"
-    cls = "r" if is_rtl else "l"
+    align = "right" if is_rtl else "left"
     escaped = htmlmod.escape(text).replace("\n", "<br/>") if text else "&nbsp;"
-    return f'<p dir="{base_dir}" class="{cls}">{escaped}</p>'
+    return f'<p align="{align}" dir="{base_dir}">{escaped}</p>'
 
 
 class BidiTextEdit(QTextEdit):
@@ -97,7 +138,21 @@ class BidiTextEdit(QTextEdit):
             if 0 <= idx < self._segment_count:
                 self.cue_clicked.emit(idx)
 
+    def _apply_doc_direction(self, is_rtl: bool) -> None:
+        direction = Qt.LayoutDirection.RightToLeft if is_rtl else Qt.LayoutDirection.LeftToRight
+        align = (
+            (Qt.AlignmentFlag.AlignRight if is_rtl else Qt.AlignmentFlag.AlignLeft)
+            | Qt.AlignmentFlag.AlignAbsolute
+        )
+        self.setLayoutDirection(direction)
+        opt = self.document().defaultTextOption()
+        opt.setTextDirection(direction)
+        opt.setAlignment(align)
+        self.document().setDefaultTextOption(opt)
+
     def set_bidi_text(self, text: str, lang_hint: str | None = None) -> None:
+        is_rtl = lang_hint in RTL_LANGS or (lang_hint is None and is_probably_rtl(text))
+        self._apply_doc_direction(is_rtl)
         self.setHtml(bidi_html(text, lang_hint))
         self._segment_count = 0
         self._highlighted_index = -1
@@ -105,6 +160,9 @@ class BidiTextEdit(QTextEdit):
     def set_segments(self, segments, lang_hint: str | None = None) -> None:
         """Render one paragraph per segment (same order), enabling
         highlight_index() and click-to-seek to target an exact cue."""
+        sample_text = segments[0].text if segments else ""
+        is_rtl = lang_hint in RTL_LANGS or (lang_hint is None and is_probably_rtl(sample_text))
+        self._apply_doc_direction(is_rtl)
         parts = [_BIDI_STYLESHEET]
         if segments:
             parts.extend(_bidi_paragraph(seg.text, lang_hint) for seg in segments)
@@ -142,6 +200,59 @@ class BidiTextEdit(QTextEdit):
         scroll_cursor = QTextCursor(block)
         self.setTextCursor(scroll_cursor)
         self.ensureCursorVisible()
+
+
+class StyledComboBox(QComboBox):
+    """QComboBox with a crisp QPainter chevron centered in its drop-down rect
+    so arrow rendering is identical across Windows/macOS, Light/Dark, and LTR/RTL."""
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
+        opt = QStyleOptionComboBox()
+        self.initStyleOption(opt)
+        arrow_rect = self.style().subControlRect(
+            QStyle.ComplexControl.CC_ComboBox,
+            opt,
+            QStyle.SubControl.SC_ComboBoxArrow,
+            self,
+        )
+        if not arrow_rect.isValid():
+            return
+        color = self.palette().color(QPalette.ColorRole.Text)
+        color.setAlphaF(0.65 if self.isEnabled() else 0.35)
+        pix = get_pixmap("chevron-down", color=color.name(QColor.NameFormat.HexArgb), size=14, stroke=2.0)
+        painter = QPainter(self)
+        x = arrow_rect.x() + (arrow_rect.width() - pix.width()) // 2
+        y = arrow_rect.y() + (arrow_rect.height() - pix.height()) // 2
+        painter.drawPixmap(x, y, pix)
+        painter.end()
+
+
+class ElidedLabel(QLabel):
+    """Single-line QLabel that middle-elides overflowing text (e.g. long filenames)
+    without forcing horizontal scrollbars or pushing sibling action buttons off-screen."""
+
+    def __init__(self, text: str = "", parent=None):
+        super().__init__(text, parent)
+        self._full_text = text
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setMinimumWidth(0)
+        if text:
+            self.setToolTip(text)
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        self._full_text = text
+        self.setToolTip(text)
+        self._update_elided()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._update_elided()
+
+    def _update_elided(self) -> None:
+        avail = max(40, self.width() - 4)
+        elided = self.fontMetrics().elidedText(self._full_text, Qt.TextElideMode.ElideMiddle, avail)
+        super().setText(elided)
 
 
 class NavButton(QPushButton):

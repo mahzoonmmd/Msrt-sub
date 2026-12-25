@@ -70,6 +70,8 @@ class VideoPreviewPlayer(Card):
         self.video_widget = QVideoWidget()
         self.video_widget.setObjectName("VideoSurface")
         self._aspect_box = _AspectRatioBox(ratio=9 / 16)
+        self._aspect_box.setObjectName("VideoSurfaceWrap")
+        self._aspect_box.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self._aspect_box.content_layout().addWidget(self.video_widget)
         layout.addWidget(self._aspect_box)
 

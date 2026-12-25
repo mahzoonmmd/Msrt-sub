@@ -18,8 +18,10 @@ STRINGS = {
 
     # Process page
     "process.drop_title": {"fa": "ویدیوی خود را رها کنید", "en": "Drop your video here"},
-    "process.drop_subtitle": {"fa": "یا برای انتخاب فایل کلیک کنید — MP4, MOV, MKV, AVI, WEBM",
-                               "en": "or click to browse — MP4, MOV, MKV, AVI, WEBM"},
+    "process.drop_subtitle": {
+        "fa": "\u200fیا برای انتخاب فایل کلیک کنید — MP4, MOV, MKV, AVI, WEBM",
+        "en": "or click to browse — MP4, MOV, MKV, AVI, WEBM",
+    },
     "process.selected": {"fa": "فایل انتخاب‌شده:", "en": "Selected file:"},
     "process.source_lang": {"fa": "زبان ویدیو", "en": "Source language"},
     "process.lang_en": {"fa": "انگلیسی", "en": "English"},
@@ -106,6 +108,10 @@ STRINGS = {
     },
     "settings.refresh": {"fa": "بروزرسانی", "en": "Refresh"},
     "settings.usage_reset": {"fa": "ریست شمارنده محلی تا", "en": "Local counter resets in"},
+    "settings.usage_detail": {
+        "fa": "\u200f{used:,} از {limit:,} توکن (محلی)  ·  ریست شمارنده محلی تا {hours} ساعت و {minutes} دقیقه",
+        "en": "{used:,} / {limit:,} tokens (local)  ·  Local counter resets in {hours}h {minutes}m",
+    },
     "settings.theme": {"fa": "پوسته", "en": "Theme"},
     "settings.theme_dark": {"fa": "تیره", "en": "Dark"},
     "settings.theme_light": {"fa": "روشن", "en": "Light"},
@@ -114,8 +120,11 @@ STRINGS = {
     # About
     "about.subtitle": {"fa": "زیرنویس هوشمند", "en": "Smart Subtitles"},
     "about.section_tech": {"fa": "اطلاعات فنی", "en": "Technical Info"},
+    "about.tech_ai": {"fa": "موتور هوش مصنوعی", "en": "AI Engine"},
+    "about.tech_platform": {"fa": "پلتفرم", "en": "Platform"},
+    "about.tech_logs": {"fa": "مسیر لاگ‌ها", "en": "Logs"},
     "about.description": {
-        "fa": "MSRT ویدیوهای شما را با هوش مصنوعی رونویسی و ترجمه می‌کند — رایگان و سریع.",
+        "fa": "برنامه‌ی MSRT ویدیوهای شما را با هوش مصنوعی رونویسی و ترجمه می‌کند — رایگان و سریع.",
         "en": "MSRT transcribes and translates your videos with AI — free and fast.",
     },
     "about.privacy_note": {

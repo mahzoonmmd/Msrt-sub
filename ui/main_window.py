@@ -73,6 +73,7 @@ class MainWindow(QMainWindow):
         # ---- Sidebar ----
         self.sidebar = QWidget()
         self.sidebar.setObjectName("Sidebar")
+        self.sidebar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.sidebar.setFixedWidth(216)
         sidebar_layout = QVBoxLayout(self.sidebar)
         sidebar_layout.setContentsMargins(0, 0, 0, 14)
@@ -183,13 +184,14 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ #
     def _apply_theme(self) -> None:
         app = QApplication.instance()
-        app.setStyleSheet(build_stylesheet(self.settings.theme))
+        app.setStyleSheet(build_stylesheet(self.settings.theme, rtl=(self.settings.language == "fa")))
         self._refresh_nav_icons()
 
     def _apply_layout_direction(self) -> None:
         app = QApplication.instance()
         direction = Qt.LayoutDirection.RightToLeft if self.settings.language == "fa" else Qt.LayoutDirection.LeftToRight
         app.setLayoutDirection(direction)
+        self.setLayoutDirection(direction)
 
     def _on_theme_change(self, theme: str) -> None:
         self.settings.theme = theme
@@ -202,6 +204,7 @@ class MainWindow(QMainWindow):
     def _on_language_change(self, language: str) -> None:
         self.settings.language = language
         self._apply_layout_direction()
+        self._apply_theme()
         self.setWindowTitle(t("app.title", language))
         self._retranslate_nav()
         for page in (self.process_page, self.srt_page, self.history_page,

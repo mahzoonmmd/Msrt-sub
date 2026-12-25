@@ -28,7 +28,7 @@ from app.history import HistoryItem, HistoryStore
 from app.i18n import t
 from app.styles import DARK, LIGHT
 from ui.icons import icon as get_icon
-from ui.widgets import BidiTextEdit, Card, SuccessBanner
+from ui.widgets import BidiTextEdit, Card, ElidedLabel, SuccessBanner, leading_alignment
 
 
 class HistoryPage(QWidget):
@@ -76,8 +76,10 @@ class HistoryPage(QWidget):
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(self.scroll.Shape.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list_container = QWidget()
         self.list_layout = QVBoxLayout(self.list_container)
+        self.list_layout.setContentsMargins(0, 0, 0, 0)
         self.list_layout.setSpacing(8)
         self.list_layout.addStretch()
         self.scroll.setWidget(self.list_container)
@@ -127,7 +129,10 @@ class HistoryPage(QWidget):
 
     def retranslate(self) -> None:
         lang = self.settings.language
+        lead_align = leading_alignment(lang == "fa")
         self.title.setText(t("nav.history", lang))
+        self.title.setAlignment(lead_align)
+        self.detail_title.setAlignment(lead_align)
         self.empty_label.setText(t("history.empty", lang))
         self.detail_tabs.setTabText(0, t("process.tab_original", lang))
         self.detail_tabs.setTabText(1, t("process.tab_translation", lang))
@@ -157,10 +162,14 @@ class HistoryPage(QWidget):
         self._rendered_signature = sig
 
         c = DARK if self.settings.theme == "dark" else LIGHT
+        lead_align = leading_alignment(lang == "fa")
         while self.list_layout.count() > 1:
             item = self.list_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+            widget = item.widget()
+            if widget is not None:
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
 
         items = self.history.all()
         self.empty_wrap.setVisible(len(items) == 0)
@@ -185,11 +194,13 @@ class HistoryPage(QWidget):
             row_layout.addWidget(kind_icon)
 
             info = QVBoxLayout()
-            info.setSpacing(1)
-            name_label = QLabel(item.filename)
+            info.setSpacing(2)
+            name_label = ElidedLabel(item.filename)
             name_label.setObjectName("FieldLabel")
+            name_label.setAlignment(lead_align)
             meta_label = QLabel(f"{item.timestamp_display}  ·  {item.source_lang.upper()}")
             meta_label.setObjectName("MetaText")
+            meta_label.setAlignment(lead_align)
             info.addWidget(name_label)
             info.addWidget(meta_label)
             row_layout.addLayout(info, stretch=1)

@@ -12,7 +12,6 @@ from typing import List, Optional
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
-    QComboBox,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -28,7 +27,7 @@ from app.i18n import t
 from app.styles import DARK, LIGHT
 from app.workers import JobState, SrtTranslateWorker
 from ui.icons import icon as get_icon
-from ui.widgets import BidiTextEdit, Card, DropArea, SuccessBanner
+from ui.widgets import BidiTextEdit, Card, DropArea, StyledComboBox, SuccessBanner, leading_alignment
 
 
 class SrtPage(QWidget):
@@ -108,7 +107,7 @@ class SrtPage(QWidget):
         options_row.setSpacing(14)
         self.dir_label = QLabel()
         self.dir_label.setObjectName("FieldLabel")
-        self.dir_combo = QComboBox()
+        self.dir_combo = StyledComboBox()
         options_row.addWidget(self.dir_label)
         options_row.addWidget(self.dir_combo)
         options_row.addStretch()
@@ -155,11 +154,12 @@ class SrtPage(QWidget):
         dl_row.addStretch()
         result_layout.addLayout(dl_row)
         self.result_card.hide()
-        root.addWidget(self.result_card)
-        root.addStretch()
+        root.addWidget(self.result_card, stretch=1)
+        root.addStretch(0)
 
     def retranslate(self) -> None:
         lang = self.settings.language
+        lead_align = leading_alignment(lang == "fa")
         self.title.setText(t("srt.title", lang))
         self.drop_area.set_texts(t("srt.drop_title", lang), t("srt.drop_subtitle", lang))
         self.remove_srt_btn.setText(t("srt.remove_file", lang))
@@ -172,6 +172,8 @@ class SrtPage(QWidget):
         self.start_btn.setText(t("srt.start", lang))
         self.cancel_btn.setText(t("srt.cancel", lang))
         self.download_btn.setText(t("srt.download", lang))
+        for lbl in (self.title, self.selected_name_label, self.dir_label, self.status_label):
+            lbl.setAlignment(lead_align)
         self._apply_icon_colors()
         if self.srt_path:
             self.selected_name_label.setText(Path(self.srt_path).name)

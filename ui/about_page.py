@@ -5,14 +5,14 @@ import sys
 
 from PyQt6.QtCore import Qt, QUrl
 from PyQt6.QtGui import QDesktopServices
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
 from app.config import Settings, get_logs_dir, get_resource_path
 from app.gemini_client import DEFAULT_MODEL
 from app.i18n import t
 from app.styles import DARK, LIGHT
 from ui.icons import icon as get_icon
-from ui.widgets import Divider, LogoWidget
+from ui.widgets import Divider, LogoWidget, leading_alignment, trailing_alignment
 
 REPO_URL = "https://github.com/mahzoonmmd/Msrt-sub"
 APP_VERSION = "v1.0"
@@ -34,7 +34,18 @@ class AboutPage(QWidget):
         self.retranslate()
 
     def _build_ui(self) -> None:
-        root = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        outer.addWidget(scroll)
+
+        container = QWidget()
+        scroll.setWidget(container)
+
+        root = QVBoxLayout(container)
         root.setContentsMargins(32, 28, 32, 28)
         root.setSpacing(20)
         root.setAlignment(Qt.AlignmentFlag.AlignTop)
@@ -80,23 +91,29 @@ class AboutPage(QWidget):
         root.addWidget(self.tech_section_label)
 
         info_layout = QVBoxLayout()
-        info_layout.setSpacing(8)
+        info_layout.setSpacing(10)
+        self._tech_key_labels: list[tuple[str, QLabel]] = []
+        self._tech_value_labels: list[QLabel] = []
         rows = [
-            ("AI Engine", f"Google Gemini ({DEFAULT_MODEL.model_id})"),
-            ("Platform", _platform_label()),
-            ("Logs", str(get_logs_dir(create=False))),
+            ("about.tech_ai", f"Google Gemini ({DEFAULT_MODEL.model_id})"),
+            ("about.tech_platform", _platform_label()),
+            ("about.tech_logs", str(get_logs_dir(create=False))),
         ]
-        for key, value in rows:
+        for key_id, value in rows:
             row = QHBoxLayout()
-            k = QLabel(key)
+            row.setSpacing(16)
+            k = QLabel()
             k.setObjectName("HelperText")
             v = QLabel(value)
             v.setObjectName("FieldLabel")
+            v.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
             v.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             row.addWidget(k)
             row.addStretch()
             row.addWidget(v)
             info_layout.addLayout(row)
+            self._tech_key_labels.append((key_id, k))
+            self._tech_value_labels.append(v)
         root.addLayout(info_layout)
 
         root.addWidget(Divider())
@@ -122,12 +139,34 @@ class AboutPage(QWidget):
 
     def retranslate(self) -> None:
         lang = self.settings.language
+        is_rtl = lang == "fa"
+        lead_align = leading_alignment(is_rtl)
+        trail_align = trailing_alignment(is_rtl)
+
         self.app_subtitle.setText(t("about.subtitle", lang))
         self.tagline.setText(t("about.description", lang))
         self.privacy_note.setText(t("about.privacy_note", lang))
         self.tech_section_label.setText(t("about.section_tech", lang))
         self.github_btn.setText(t("about.github", lang))
         self.star_btn.setText(t("about.star", lang))
+
+        for lbl in (
+            self.app_name,
+            self.app_subtitle,
+            self.tagline,
+            self.privacy_note,
+            self.tech_section_label,
+        ):
+            lbl.setAlignment(lead_align)
+
+        for key_id, k_lbl in self._tech_key_labels:
+            k_lbl.setText(t(key_id, lang))
+            k_lbl.setAlignment(lead_align)
+
+        for v_lbl in self._tech_value_labels:
+            v_lbl.setAlignment(trail_align)
+        self.version_label.setAlignment(trail_align)
+
         self._apply_icon_colors()
 
     def _apply_icon_colors(self) -> None:

@@ -13,7 +13,6 @@ from typing import List, Optional
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QApplication,
-    QComboBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -35,7 +34,7 @@ from app.styles import DARK, LIGHT
 from app.workers import JobState, RechunkWorker, VideoPipelineWorker
 from ui.icons import icon as get_icon
 from ui.video_player import VideoPreviewPlayer
-from ui.widgets import BidiTextEdit, Card, DropArea, SuccessBanner
+from ui.widgets import BidiTextEdit, Card, DropArea, StyledComboBox, SuccessBanner, leading_alignment
 
 
 class ProcessPage(QWidget):
@@ -162,10 +161,12 @@ class ProcessPage(QWidget):
         actions_v.setSpacing(10)
 
         wpl_row = QHBoxLayout()
+        wpl_row.setSpacing(10)
         self.wpl_label = QLabel()
         self.wpl_spin = QSpinBox()
         self.wpl_spin.setRange(1, 10)
         self.wpl_spin.setValue(self.settings.words_per_line)
+        self.wpl_spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.reapply_btn = QPushButton()
         self.reapply_btn.setObjectName("SecondaryButton")
         self.reapply_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -173,7 +174,11 @@ class ProcessPage(QWidget):
         wpl_row.addWidget(self.wpl_label)
         wpl_row.addWidget(self.wpl_spin)
         wpl_row.addWidget(self.reapply_btn)
+        wpl_row.addStretch()
+        actions_v.addLayout(wpl_row)
 
+        export_row = QHBoxLayout()
+        export_row.setSpacing(10)
         self.download_en_btn = QPushButton()
         self.download_fa_btn = QPushButton()
         self.copy_btn = QPushButton()
@@ -183,11 +188,11 @@ class ProcessPage(QWidget):
         self.download_en_btn.clicked.connect(lambda: self._download("en"))
         self.download_fa_btn.clicked.connect(lambda: self._download("fa"))
         self.copy_btn.clicked.connect(self._copy_plain)
-        wpl_row.addWidget(self.download_en_btn)
-        wpl_row.addWidget(self.download_fa_btn)
-        wpl_row.addWidget(self.copy_btn)
-        wpl_row.addStretch()
-        actions_v.addLayout(wpl_row)
+        export_row.addWidget(self.download_en_btn)
+        export_row.addWidget(self.download_fa_btn)
+        export_row.addWidget(self.copy_btn)
+        export_row.addStretch()
+        actions_v.addLayout(export_row)
 
         self.actions_container.hide()
         selected_layout.addWidget(self.actions_container)
@@ -202,7 +207,7 @@ class ProcessPage(QWidget):
         options_row.setSpacing(14)
 
         self.lang_label = QLabel()
-        self.lang_combo = QComboBox()
+        self.lang_combo = StyledComboBox()
         options_row.addWidget(self.lang_label)
         options_row.addWidget(self.lang_combo)
         options_row.addStretch()
@@ -239,6 +244,7 @@ class ProcessPage(QWidget):
     # ------------------------------------------------------------------ #
     def retranslate(self) -> None:
         lang = self.settings.language
+        lead_align = leading_alignment(lang == "fa")
         self.title.setText(t("nav.process", lang))
         self.drop_area.set_texts(t("process.drop_title", lang), t("process.drop_subtitle", lang))
         self.remove_video_btn.setText(t("process.remove_video", lang))
@@ -258,6 +264,14 @@ class ProcessPage(QWidget):
         self.download_en_btn.setText(t("process.download_en", lang))
         self.download_fa_btn.setText(t("process.download_fa", lang))
         self.copy_btn.setText(t("process.copy_plain", lang))
+        for lbl in (
+            self.title,
+            self.selected_name_label,
+            self.lang_label,
+            self.wpl_label,
+            self.status_label,
+        ):
+            lbl.setAlignment(lead_align)
         self._apply_icon_colors()
         if self.video_path:
             self.selected_name_label.setText(Path(self.video_path).name)

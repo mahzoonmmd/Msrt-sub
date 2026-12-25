@@ -6,6 +6,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QApplication
 
 from app.config import Settings, UsageTracker
 from app.ffmpeg_utils import AudioChunk, ProcessCancelledError
@@ -16,7 +18,7 @@ from app.workers import JobState
 from ui.main_window import MainWindow
 from ui.process_page import ProcessPage
 from ui.srt_page import SrtPage
-from ui.widgets import BidiTextEdit, SuccessBanner
+from ui.widgets import BidiTextEdit, ElidedLabel, SuccessBanner, bidi_html, leading_alignment
 
 
 @pytest.mark.gui
@@ -221,6 +223,70 @@ def test_success_banner_cancels_previous_timers(qtbot):
     banner.show_message("Second", duration_ms=5000)
     assert banner.text() == "Second"
     assert banner._display_timer.isActive()
+
+
+@pytest.mark.gui
+def test_bidi_text_edit_rtl_alignment_and_srt_metadata(qtbot):
+    edit = BidiTextEdit()
+    qtbot.addWidget(edit)
+
+    edit.set_segments([Segment(0.0, 2.0, "سلام دنیا")], "fa")
+    assert edit.layoutDirection() == Qt.LayoutDirection.RightToLeft
+    opt = edit.document().defaultTextOption()
+    assert opt.textDirection() == Qt.LayoutDirection.RightToLeft
+    assert bool(opt.alignment() & Qt.AlignmentFlag.AlignRight)
+    assert bool(opt.alignment() & Qt.AlignmentFlag.AlignAbsolute)
+
+    edit.set_segments([Segment(0.0, 2.0, "Hello world")], "en")
+    assert edit.layoutDirection() == Qt.LayoutDirection.LeftToRight
+    opt_en = edit.document().defaultTextOption()
+    assert opt_en.textDirection() == Qt.LayoutDirection.LeftToRight
+    assert bool(opt_en.alignment() & Qt.AlignmentFlag.AlignLeft)
+
+    srt_html = bidi_html("1\n00:00:00,000 --> 00:00:02,000\nسلام دنیا\n", "fa")
+    assert 'align="right" dir="ltr">00:00:00,000 --&gt; 00:00:02,000</p>' in srt_html
+    assert 'align="right" dir="rtl">سلام دنیا</p>' in srt_html
+
+
+@pytest.mark.gui
+def test_main_window_rtl_and_ltr_switching(qtbot, isolated_app_dir: Path):
+    win = MainWindow(enable_onboarding=False)
+    qtbot.addWidget(win)
+
+    win.history.add(
+        kind="video",
+        filename="very_long_english_video_filename_without_spaces_2026_final.mp4",
+        source_lang="en",
+        words_per_line=6,
+        original_text="Hello world",
+        translated_text="سلام دنیا",
+        srt_source="1\n00:00:00,000 --> 00:00:02,000\nHello world\n",
+        srt_translated="1\n00:00:00,000 --> 00:00:02,000\nسلام دنیا\n",
+    )
+
+    # Switch to Persian RTL
+    win._on_language_change("fa")
+    assert win.layoutDirection() == Qt.LayoutDirection.RightToLeft
+    assert QApplication.instance().layoutDirection() == Qt.LayoutDirection.RightToLeft
+    assert win.settings_page.title.alignment() == leading_alignment(True)
+    assert "توکن (محلی)" in win.settings_page.usage_detail.text()
+    assert win.about_page._tech_key_labels[0][1].text() == "موتور هوش مصنوعی"
+    assert win.about_page._tech_value_labels[0].layoutDirection() == Qt.LayoutDirection.LeftToRight
+
+    win.history_page.refresh(force=True)
+    elided_labels = win.history_page.list_container.findChildren(ElidedLabel)
+    assert len(elided_labels) == 1
+    assert elided_labels[0].alignment() == leading_alignment(True)
+
+    # Switch back to English LTR
+    win._on_language_change("en")
+    assert win.layoutDirection() == Qt.LayoutDirection.LeftToRight
+    assert QApplication.instance().layoutDirection() == Qt.LayoutDirection.LeftToRight
+    assert win.settings_page.title.alignment() == leading_alignment(False)
+    assert "tokens (local)" in win.settings_page.usage_detail.text()
+    assert win.about_page._tech_key_labels[0][1].text() == "AI Engine"
+
+    win.close()
 
 
 @pytest.mark.gui

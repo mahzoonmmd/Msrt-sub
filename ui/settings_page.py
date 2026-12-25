@@ -9,12 +9,13 @@ from __future__ import annotations
 
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
-    QComboBox,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -25,7 +26,7 @@ from app.i18n import t
 from app.storage import StorageError
 from app.styles import DARK, LIGHT
 from ui.icons import icon as get_icon
-from ui.widgets import Divider, SuccessBanner
+from ui.widgets import Divider, StyledComboBox, SuccessBanner, leading_alignment
 
 DAILY_TOKEN_ESTIMATE = 400_000  # soft local visual reference (not an official Gemini quota)
 
@@ -62,9 +63,20 @@ class SettingsPage(QWidget):
         self._refresh_usage()
 
     def _build_ui(self) -> None:
-        root = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        outer.addWidget(scroll)
+
+        container = QWidget()
+        scroll.setWidget(container)
+
+        root = QVBoxLayout(container)
         root.setContentsMargins(32, 28, 32, 28)
-        root.setSpacing(22)
+        root.setSpacing(20)
         root.setAlignment(Qt.AlignmentFlag.AlignTop)
 
         self.title = QLabel()
@@ -138,7 +150,7 @@ class SettingsPage(QWidget):
         theme_row = QHBoxLayout()
         self.theme_label = QLabel()
         self.theme_label.setObjectName("FieldLabel")
-        self.theme_combo = QComboBox()
+        self.theme_combo = StyledComboBox()
         theme_row.addWidget(self.theme_label)
         theme_row.addStretch()
         theme_row.addWidget(self.theme_combo)
@@ -154,7 +166,7 @@ class SettingsPage(QWidget):
         lang_row = QHBoxLayout()
         self.lang_pref_label = QLabel()
         self.lang_pref_label.setObjectName("FieldLabel")
-        self.lang_combo = QComboBox()
+        self.lang_combo = StyledComboBox()
         lang_row.addWidget(self.lang_pref_label)
         lang_row.addStretch()
         lang_row.addWidget(self.lang_combo)
@@ -173,10 +185,12 @@ class SettingsPage(QWidget):
 
     def retranslate(self) -> None:
         lang = self.settings.language
+        lead_align = leading_alignment(lang == "fa")
         self.title.setText(t("nav.settings", lang))
         self.api_section_label.setText(t("settings.section_api", lang))
         self.api_label.setText(t("settings.api_key", lang))
         self.api_input.setPlaceholderText(t("settings.api_key_placeholder", lang))
+        self.api_input.setAlignment(lead_align)
         self.api_helper.setText(t("settings.api_key_helper", lang))
         self.save_btn.setText(t("settings.save", lang))
         self.usage_section_label.setText(t("settings.section_usage", lang))
@@ -187,6 +201,22 @@ class SettingsPage(QWidget):
         self.theme_label.setText(t("settings.theme", lang))
         self.language_section_label.setText(t("settings.section_language", lang))
         self.lang_pref_label.setText(t("settings.language", lang))
+
+        for lbl in (
+            self.title,
+            self.api_section_label,
+            self.api_label,
+            self.api_helper,
+            self.usage_section_label,
+            self.usage_title,
+            self.usage_detail,
+            self.usage_note,
+            self.appearance_section_label,
+            self.theme_label,
+            self.language_section_label,
+            self.lang_pref_label,
+        ):
+            lbl.setAlignment(lead_align)
 
         self.theme_combo.blockSignals(True)
         self.theme_combo.clear()
@@ -261,6 +291,10 @@ class SettingsPage(QWidget):
         minutes = (snap.seconds_until_reset % 3600) // 60
         lang = self.settings.language
         self.usage_detail.setText(
-            f"{snap.tokens_used:,} / {DAILY_TOKEN_ESTIMATE:,} tokens (local)  ·  "
-            f"{t('settings.usage_reset', lang)} {hours}h {minutes}m"
+            t("settings.usage_detail", lang).format(
+                used=snap.tokens_used,
+                limit=DAILY_TOKEN_ESTIMATE,
+                hours=hours,
+                minutes=minutes,
+            )
         )
