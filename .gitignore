@@ -7,6 +7,12 @@ dist/
 .env
 history.json
 installer_output/
+dist_installer/
 *.egg-info/
 .venv/
 venv/
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+htmlcov/
