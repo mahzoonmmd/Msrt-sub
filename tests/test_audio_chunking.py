@@ -230,7 +230,7 @@ def test_end_to_end_pipeline_real_ffmpeg_mocked_gemini(synthetic_media_factory, 
 
     results = []
     errors = []
-    with patch("app.workers.extract_and_split_audio", wraps=lambda vp, td: extract_and_split_audio(vp, td, chunk_seconds=4.0)), \
+    with patch("app.workers.extract_and_split_audio", wraps=lambda vp, td, **kw: extract_and_split_audio(vp, td, chunk_seconds=4.0, **kw)), \
          patch("app.gemini_client.GeminiClient._generate", fake_generate):
         w = VideoPipelineWorker("test-key", str(video), "en", 6)
         w.finished_ok.connect(results.append)

@@ -9,7 +9,7 @@ in the Original/Translation text views as the video plays.
 """
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt, QUrl
+from PyQt6.QtCore import Qt, QUrl, pyqtSignal
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 from PyQt6.QtWidgets import QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QSlider, QWidget
@@ -50,7 +50,9 @@ class _AspectRatioBox(QWidget):
 
 
 class VideoPreviewPlayer(Card):
-    """Rounded video preview card with play/pause and a seek bar."""
+    """Rounded video preview card with play/pause, seek bar, and error reporting."""
+
+    media_error = pyqtSignal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -106,6 +108,7 @@ class VideoPreviewPlayer(Card):
         self.player.positionChanged.connect(self._on_position_changed)
         self.player.durationChanged.connect(self._on_duration_changed)
         self.player.playbackStateChanged.connect(self._on_playback_state_changed)
+        self.player.errorOccurred.connect(self._on_error)
 
     # ------------------------------------------------------------------ #
     def load(self, path: str) -> None:
@@ -118,6 +121,17 @@ class VideoPreviewPlayer(Card):
         self.slider.setRange(0, 0)
         self.time_label.setText("0:00 / 0:00")
         self.play_btn.setIcon(get_icon("play", color="#FFFFFF", size=14))
+
+    def seek_seconds(self, seconds: float) -> None:
+        ms = max(0, int(round(seconds * 1000.0)))
+        self.player.setPosition(ms)
+        if not self._seeking:
+            self.slider.setValue(ms)
+        self._refresh_time_label(ms)
+
+    def _on_error(self, _error, error_string: str) -> None:
+        if error_string:
+            self.media_error.emit(error_string)
 
     def toggle_play(self) -> None:
         if self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:

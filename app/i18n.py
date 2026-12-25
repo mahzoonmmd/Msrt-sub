@@ -42,11 +42,24 @@ STRINGS = {
                             "en": "Please set your Gemini API key in Settings first"},
     "process.no_file": {"fa": "ابتدا یک ویدیو انتخاب کنید", "en": "Please choose a video first"},
     "process.info_tooltip": {"fa": "نمایش راهنمای شروع کار", "en": "Show the getting-started guide"},
-    "process.step_audio": {"fa": "در حال استخراج صدا…", "en": "Extracting audio…"},
+    "process.step_audio": {"fa": "در حال استخراج و تقسیم صدا…", "en": "Extracting and splitting audio…"},
     "process.step_split": {"fa": "در حال تقسیم فایل صوتی…", "en": "Splitting audio into chunks…"},
-    "process.step_transcribe": {"fa": "در حال تبدیل گفتار به متن…", "en": "Transcribing speech…"},
+    "process.step_transcribe": {"fa": "در حال رونویسی و ترجمه…", "en": "Transcribing and translating…"},
+    "process.step_transcribe_chunk": {
+        "fa": "در حال رونویسی و ترجمه (بخش {current} از {total})…",
+        "en": "Transcribing and translating (chunk {current} of {total})…",
+    },
     "process.step_translate": {"fa": "در حال ترجمه…", "en": "Translating…"},
+    "process.step_parse_srt": {"fa": "در حال خواندن فایل SRT…", "en": "Reading SRT file…"},
     "process.step_build_srt": {"fa": "در حال ساخت فایل SRT…", "en": "Building SRT…"},
+    "process.step_retrying": {
+        "fa": "تلاش مجدد ({attempt} از {total}) تا {wait} ثانیه دیگر…",
+        "en": "Retrying (attempt {attempt} of {total}) in {wait}s…",
+    },
+    "process.cancelling": {"fa": "در حال لغو پردازش…", "en": "Cancelling…"},
+    "process.cancelled": {"fa": "پردازش لغو شد", "en": "Processing cancelled"},
+    "process.save_error": {"fa": "ذخیره فایل ناموفق بود:", "en": "Failed to save file:"},
+    "process.media_error": {"fa": "پخش این فایل ویدیویی ممکن نشد:", "en": "Could not preview video:"},
     "process.error": {"fa": "خطا در پردازش:", "en": "Processing error:"},
 
     # SRT translate page
@@ -57,6 +70,8 @@ STRINGS = {
     "srt.dir_en_fa": {"fa": "انگلیسی ← فارسی", "en": "English → Persian"},
     "srt.dir_fa_en": {"fa": "فارسی ← انگلیسی", "en": "Persian → English"},
     "srt.start": {"fa": "شروع ترجمه", "en": "Start Translation"},
+    "srt.cancel": {"fa": "لغو", "en": "Cancel"},
+    "srt.no_file": {"fa": "ابتدا یک فایل SRT انتخاب کنید", "en": "Please choose an SRT file first"},
     "srt.download": {"fa": "دانلود SRT ترجمه‌شده", "en": "Download translated SRT"},
     "srt.remove_file": {"fa": "حذف زیرنویس", "en": "Remove subtitle"},
 

@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
 )
 
 from app.config import Settings, UsageTracker, get_resource_path
+from app.ffmpeg_utils import terminate_active_processes
 from app.history import HistoryStore
 from app.i18n import t
 from app.styles import build_stylesheet, DARK, LIGHT
@@ -135,7 +136,7 @@ class MainWindow(QMainWindow):
             self.settings, self.usage, self.history, self.banner,
             on_show_info=self._show_onboarding,
         )
-        self.srt_page = SrtPage(self.settings, self.usage, self.banner)
+        self.srt_page = SrtPage(self.settings, self.usage, self.banner, history=self.history)
         self.history_page = HistoryPage(self.settings, self.history)
         self.settings_page = SettingsPage(
             self.settings, self.usage, self.banner,
@@ -210,3 +211,11 @@ class MainWindow(QMainWindow):
     def _show_onboarding(self) -> None:
         dialog = OnboardingDialog(self.settings, self)
         dialog.exec()
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        """Cooperatively cancel running workers and reap FFmpeg subprocesses before exit."""
+        terminate_active_processes()
+        self.process_page.shutdown(timeout_ms=3000)
+        self.srt_page.shutdown(timeout_ms=3000)
+        terminate_active_processes()
+        super().closeEvent(event)

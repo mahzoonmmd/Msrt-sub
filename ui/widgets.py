@@ -20,8 +20,8 @@ from PyQt6.QtGui import (
     QTextCursor, QTextCharFormat,
 )
 from PyQt6.QtWidgets import (
-    QWidget, QLabel, QVBoxLayout, QHBoxLayout, QPushButton,
-    QGraphicsOpacityEffect, QGraphicsDropShadowEffect, QTextEdit, QFrame,
+    QLabel, QVBoxLayout, QPushButton,
+    QGraphicsOpacityEffect, QTextEdit, QFrame,
 )
 
 from ui.icons import icon as get_icon
@@ -51,10 +51,10 @@ def bidi_html(text: str, lang_hint: str | None = None) -> str:
 
 def _bidi_paragraph(text: str, lang_hint: str | None) -> str:
     """One bidi-safe <p> — used so each cue becomes its own QTextBlock,
-    which lets highlight_index() target it precisely."""
+    which lets highlight_index() and click-to-seek target it precisely."""
     base_dir = "rtl" if (lang_hint in RTL_LANGS or (lang_hint is None and is_probably_rtl(text))) else "ltr"
     align = "right" if base_dir == "rtl" else "left"
-    escaped = htmlmod.escape(text) if text else "&nbsp;"
+    escaped = htmlmod.escape(text).replace("\n", "<br/>") if text else "&nbsp;"
     return (
         f'<p dir="{base_dir}" style="unicode-bidi:plaintext; direction:{base_dir}; '
         f'text-align:{align}; font-family:\'Vazirmatn\',\'Segoe UI\',sans-serif; '
@@ -67,12 +67,10 @@ class BidiTextEdit(QTextEdit):
     """Read-only rich text viewer tuned for mixed Persian/English content.
     Can render as one flowing block (set_bidi_text) or as one paragraph
     per subtitle cue (set_segments) so a specific line can be highlighted
-    in sync with video playback (highlight_index).
-
-    NOTE: this is the same highlighting mechanism as before the visual
-    redesign (QTextEdit.ExtraSelection targeting a specific QTextBlock)
-    — only the tint color was tuned to the new accent palette.
+    in sync with video playback (highlight_index) and clicked to seek.
     """
+
+    cue_clicked = pyqtSignal(int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -81,6 +79,18 @@ class BidiTextEdit(QTextEdit):
         self._segment_count = 0
         self._highlighted_index = -1
 
+    def loadResource(self, type_: int, name):  # noqa: N802
+        """Block external/local resource loading from rich-text HTML for security."""
+        return None
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        super().mousePressEvent(event)
+        if self._segment_count > 0 and event.button() == Qt.MouseButton.LeftButton:
+            cursor = self.cursorForPosition(event.position().toPoint())
+            idx = cursor.blockNumber()
+            if 0 <= idx < self._segment_count:
+                self.cue_clicked.emit(idx)
+
     def set_bidi_text(self, text: str, lang_hint: str | None = None) -> None:
         self.setHtml(bidi_html(text, lang_hint))
         self._segment_count = 0
@@ -88,11 +98,12 @@ class BidiTextEdit(QTextEdit):
 
     def set_segments(self, segments, lang_hint: str | None = None) -> None:
         """Render one paragraph per segment (same order), enabling
-        highlight_index() to target an exact cue as the video plays."""
+        highlight_index() and click-to-seek to target an exact cue."""
         html = "".join(_bidi_paragraph(seg.text, lang_hint) for seg in segments) or _bidi_paragraph("", lang_hint)
         self.setHtml(html)
         self._segment_count = len(segments)
         self._highlighted_index = -1
+        self.setExtraSelections([])
 
     def highlight_index(self, index: int) -> None:
         """Highlight the paragraph at `index` (from the last set_segments
@@ -223,8 +234,16 @@ class SuccessBanner(QLabel):
         self._effect = QGraphicsOpacityEffect(self)
         self.setGraphicsEffect(self._effect)
         self._anim = QPropertyAnimation(self._effect, b"opacity")
+        self._display_timer = QTimer(self)
+        self._display_timer.setSingleShot(True)
+        self._display_timer.timeout.connect(self._fade_out)
+        self._hide_timer = QTimer(self)
+        self._hide_timer.setSingleShot(True)
+        self._hide_timer.timeout.connect(self.hide)
 
     def show_message(self, text: str, duration_ms: int = 2000, kind: str = "success") -> None:
+        self._display_timer.stop()
+        self._hide_timer.stop()
         self.setText(text)
         self.setProperty("kind", kind)
         self.style().unpolish(self)
@@ -236,7 +255,7 @@ class SuccessBanner(QLabel):
         self._anim.setStartValue(0.0)
         self._anim.setEndValue(1.0)
         self._anim.start()
-        QTimer.singleShot(duration_ms, self._fade_out)
+        self._display_timer.start(duration_ms)
 
     def _fade_out(self) -> None:
         self._anim.stop()
@@ -244,7 +263,7 @@ class SuccessBanner(QLabel):
         self._anim.setStartValue(1.0)
         self._anim.setEndValue(0.0)
         self._anim.start()
-        QTimer.singleShot(900, self.hide)
+        self._hide_timer.start(900)
 
 
 class DropArea(QFrame):
